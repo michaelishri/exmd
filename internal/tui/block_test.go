@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -174,9 +175,13 @@ func TestRunSelectedBlockInline(t *testing.T) {
 
 	mm, cmd := got.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got = mm.(Model)
-	// While running, the gutter bar is orange.
-	if !strings.Contains(got.View().Content, got.styles.railRunActive.Render("▌")) {
-		t.Fatal("running block's rail should be bright orange")
+	// While running, the selected block keeps its blue cursor bar and its
+	// label shows the running marker.
+	if !strings.Contains(got.View().Content, got.styles.cursorBar.Render("▌")) {
+		t.Fatal("running selected block's rail should be the blue cursor")
+	}
+	if !strings.Contains(ansi.Strip(got.View().Content), " running") {
+		t.Fatal("running block's label has no running marker")
 	}
 	got = pump(t, got, cmd)
 
@@ -225,9 +230,12 @@ func TestRunSelectedBlockInline(t *testing.T) {
 	if strings.TrimSpace(ansi.Strip(last)) != "" {
 		t.Fatalf("no empty last row in the output box: %q", ansi.Strip(last))
 	}
-	// On success, the rail turns green.
-	if !strings.Contains(got.View().Content, got.styles.railDoneActive.Render("▌")) {
-		t.Fatal("successful block's rail should be bright green")
+	// On success the cursor stays blue and the label shows ✓.
+	if !strings.Contains(got.View().Content, got.styles.cursorBar.Render("▌")) {
+		t.Fatal("successful selected block's rail should be the blue cursor")
+	}
+	if !strings.Contains(got.View().Content, got.styles.markDone.Render("✓")) {
+		t.Fatal("successful block's label has no ✓")
 	}
 
 	// Moving the selection elsewhere leaves both the output and the
@@ -280,7 +288,7 @@ func TestInlineOutputsPersistAcrossRuns(t *testing.T) {
 	for _, index := range []int{0, 1} {
 		wantStyle := got.styles.railDone
 		if index == got.blockSel {
-			wantStyle = got.styles.railDoneActive
+			wantStyle = got.styles.cursorBar
 		}
 		bm := got.out.Blocks[index]
 		start := got.displayLine(bm.Line+1) - got.content.YOffset() + 1
@@ -383,7 +391,11 @@ func TestInlineFailureRailTurnsRed(t *testing.T) {
 	if got.inline[1].status == 0 {
 		t.Fatalf("expected a failing block, status = %d", got.inline[1].status)
 	}
-	if !strings.Contains(got.View().Content, got.styles.railFailActive.Render("▌")) {
-		t.Fatal("failed block's rail should be bright red")
+	if !strings.Contains(got.View().Content, got.styles.cursorBar.Render("▌")) {
+		t.Fatal("failed selected block's rail should be the blue cursor")
+	}
+	want := got.styles.markFail.Render(fmt.Sprintf("✗ exit %d", got.inline[1].status))
+	if !strings.Contains(got.View().Content, want) {
+		t.Fatalf("failed block's label has no %q", ansi.Strip(want))
 	}
 }

@@ -123,7 +123,7 @@ func TestThemesComplete(t *testing.T) {
 			"Primary": th.Primary, "Success": th.Success, "Error": th.Error,
 			"Warning": th.Warning, "Running": th.Running,
 			"SuccessBright": th.SuccessBright, "ErrorBright": th.ErrorBright,
-			"RunningBright": th.RunningBright,
+			"RunningBright": th.RunningBright, "Cursor": th.Cursor,
 		}
 		// dark derives its syntax colors from the general roles.
 		if th.Syntax != (Syntax{}) {
@@ -171,6 +171,7 @@ func TestNottyTokensEmpty(t *testing.T) {
 			"SuccessBright":      th.SuccessBright,
 			"ErrorBright":        th.ErrorBright,
 			"RunningBright":      th.RunningBright,
+			"Cursor":             th.Cursor,
 			"Syntax.Comment":     th.Syntax.Comment,
 			"Syntax.Keyword":     th.Syntax.Keyword,
 			"Syntax.String":      th.Syntax.String,
@@ -183,6 +184,29 @@ func TestNottyTokensEmpty(t *testing.T) {
 		} {
 			if c != "" {
 				t.Errorf("Notty.%s = %q, want empty", name, c)
+			}
+		}
+	}
+}
+
+// TestCursorStandsOut: the block cursor must be visible against the canvas
+// (3:1, the contrast asked of non-text indicators) and must not be mistaken
+// for a state color.
+func TestCursorStandsOut(t *testing.T) {
+	for _, name := range Names() {
+		th, err := Resolve(name, true)
+		if err != nil || th.Name == Notty.Name {
+			continue
+		}
+		if c := Contrast(th.Cursor, th.Background); c < 3 {
+			t.Errorf("%s: cursor %s has contrast %.2f against %s, want ≥ 3", name, th.Cursor, c, th.Background)
+		}
+		for role, c := range map[string]Color{
+			"Success": th.Success, "Error": th.Error, "Running": th.Running,
+			"SuccessBright": th.SuccessBright, "ErrorBright": th.ErrorBright, "RunningBright": th.RunningBright,
+		} {
+			if c == th.Cursor {
+				t.Errorf("%s: cursor matches %s", name, role)
 			}
 		}
 	}

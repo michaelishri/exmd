@@ -46,10 +46,17 @@ type styles struct {
 	railDone  lipgloss.Style
 	railFail  lipgloss.Style
 
-	// Brighter, bold variants mark which executed block holds the cursor.
-	railRunActive  lipgloss.Style
-	railDoneActive lipgloss.Style
-	railFailActive lipgloss.Style
+	// cursorBar marks the executable block that holds the cursor: bold
+	// blue whatever the block's state, so it stands out among the state
+	// bars. The block's state moves to the status marker on its label.
+	cursorBar lipgloss.Style
+
+	// The status markers shown at the end of an executed block's label:
+	// a spinner while it runs, ✓ when it succeeded, ✗ when it failed.
+	markRun  lipgloss.Style
+	markDone lipgloss.Style
+	markFail lipgloss.Style
+	markNote lipgloss.Style // the "· stale" note
 
 	// execEdge is the separator under an executable code block: muted
 	// foreground on the exec shade.
@@ -129,13 +136,13 @@ func newStyles(th theme.Theme) styles {
 	s.railFail = lipgloss.NewStyle().
 		Foreground(lipgloss.Color(string(th.Error)))
 
-	// Same hues, one shade brighter and bold, for the selected block.
-	s.railRunActive = s.railRun.
-		Foreground(lipgloss.Color(string(th.RunningBright))).Bold(true)
-	s.railDoneActive = s.railDone.
-		Foreground(lipgloss.Color(string(th.SuccessBright))).Bold(true)
-	s.railFailActive = s.railFail.
-		Foreground(lipgloss.Color(string(th.ErrorBright))).Bold(true)
+	s.cursorBar = lipgloss.NewStyle().
+		Foreground(lipgloss.Color(string(th.Cursor))).Bold(true)
+
+	s.markRun = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Running)))
+	s.markDone = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Success)))
+	s.markFail = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Error)))
+	s.markNote = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Warning)))
 
 	// The exec block's output separator uses the same chrome tone as the
 	// footer hairline.

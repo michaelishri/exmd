@@ -30,7 +30,10 @@ every theme.
 
 1. Add a complete `Theme` literal in `internal/theme/themes.go`. Fill **every**
    token: canvas/panel/element shades, borders, text roles, state colors, bright
-   state variants, `CodePanel`, `ExecPanel`, and all nine `Syntax` fields.
+   state variants, `Cursor`, `CodePanel`, `ExecPanel`, and all nine `Syntax`
+   fields. `Cursor` is the blue bar on the selected executable block: it must
+   reach 3:1 against `Background` and differ from every state color
+   (`TestCursorStandsOut`).
    Leave nothing empty except on `Notty`.
 2. Add it to `registry` (and `aliases` if useful). `Names()` drives `Resolve`
    errors and the help text, so no separate list is needed.

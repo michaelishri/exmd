@@ -55,9 +55,18 @@ type inlineState struct {
 	boxIndent int      // indent used for rendered
 	boxTheme  string   // theme used for rendered
 	urlIndex  int      // next URL to copy from this block's output
-	ch        chan exec.Event
-	finished  chan struct{} // closed when the engine run returns
-	cancel    context.CancelFunc
+
+	// revealAt ends the clear hold of the latest run: until then the box
+	// shows only the running row (see clearHold). showsRunning records
+	// that the box was last drawn as running, so it is redrawn once the
+	// run and hold are over. rerun marks a run that replaced earlier output.
+	revealAt     time.Time
+	showsRunning bool
+	rerun        bool
+
+	ch       chan exec.Event
+	finished chan struct{} // closed when the engine run returns
+	cancel   context.CancelFunc
 }
 
 // shutdownGrace bounds how long shutdown waits for a cancelled run. The
@@ -167,6 +176,10 @@ func (m *Model) beginInlineRun() tea.Cmd {
 	}
 	index := m.blockSel
 	st := m.stateFor(index)
+	// The previous output is dropped right away; the box shows the
+	// running row until the new output is revealed.
+	st.rerun = st.done
+	st.revealAt = time.Now().Add(clearHold)
 	st.active, st.done, st.stale = true, false, false
 	st.lines, st.pending, st.result, st.err = nil, "", nil, nil
 	st.status, st.box, st.urlIndex = 0, nil, 0
@@ -218,7 +231,7 @@ func (m *Model) beginInlineRun() tea.Cmd {
 		close(ch)
 		return nil
 	}
-	return tea.Batch(runCmd, m.inlineListenCmd(st, index))
+	return tea.Batch(runCmd, m.inlineListenCmd(st, index), m.startSpinner())
 }
 
 // inlineListenCmd waits for the next event and takes every further event
@@ -283,6 +296,9 @@ func (m *Model) finalizeInline(index int, result *exec.RunResult) {
 	st.active = false
 	st.done = true
 	m.engineBusy = false
+	if st.rerun {
+		m.flash = fmt.Sprintf("block %d rerun — output replaced", index+1)
+	}
 	m.recordRun(index)
 	m.rebuildInlineBox(index)
 	m.refreshInlineContent(index)
@@ -345,15 +361,25 @@ func (m *Model) rebuildInlineBox(index int) {
 		st.rendered = append(st.rendered, row(body, st.lines[i]))
 	}
 
-	lines := make([]string, 0, len(st.rendered)+4)
+	now := time.Now()
+	running := st.state(now) == runRunning
+	st.showsRunning = running
+	lines := make([]string, 0, len(st.rendered)+5)
 	lines = append(lines, " "+m.styles.execEdge.Render(strings.Repeat("─", max(0, w-1))))
-	if st.dropped > 0 {
-		lines = append(lines, row(muted, fmt.Sprintf("… %d earlier line(s) not shown", st.dropped)))
+	// While the clear hold lasts the box shows no output at all, so a
+	// rerun visibly replaces what was there even when it prints the same.
+	if !st.holding(now) {
+		if st.dropped > 0 {
+			lines = append(lines, row(muted, fmt.Sprintf("… %d earlier line(s) not shown", st.dropped)))
+		}
+		lines = append(lines, st.rendered...)
+		if st.active && (st.pending != "" || st.overflow) {
+			// The line still being written, e.g. a progress bar.
+			lines = append(lines, row(body, cleanOutputLine(st.pending)))
+		}
 	}
-	lines = append(lines, st.rendered...)
-	if st.active && (st.pending != "" || st.overflow) {
-		// The line still being written, e.g. a progress bar.
-		lines = append(lines, row(body, cleanOutputLine(st.pending)))
+	if running {
+		lines = append(lines, row(muted, spinnerFrame(m.spin)+" running…"))
 	}
 	lines = append(lines, " "+body.Render(strings.Repeat(" ", max(0, w-1))))
 	st.box = lines

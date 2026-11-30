@@ -165,7 +165,7 @@ func TestHeavyOutputStaysResponsive(t *testing.T) {
 	mm, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = mm.(Model)
 	batch, ok := cmd().(tea.BatchMsg)
-	if !ok || len(batch) != 2 {
+	if !ok || len(batch) < 2 {
 		t.Fatal("run did not start")
 	}
 	go func() { _ = batch[0]() }() // the engine
