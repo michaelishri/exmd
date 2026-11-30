@@ -109,7 +109,21 @@ marked by a blue bar at the left edge. Each executed block keeps its output and
 a status bar as you move through the document, and its label shows its state:
 a spinner while it runs, `✓` when it succeeded, `✗ exit N` when it failed.
 Running a block again clears its previous output first, so a rerun is visible
-even when it prints the same thing. Drag
+even when it prints the same thing.
+
+Add `tail=N` to a block's fence to show only the last N lines of its output:
+
+````markdown
+```bash exec tail=6
+./deploy.sh
+```
+````
+
+The output box then ends with those lines, under a "… 42 earlier line(s) — o to
+show all" row; with the block selected, **`o`** toggles between the last N lines
+and everything. `c` always copies the full output. Attributes like `tail` are
+tool hints, not part of the spec: they never change how a block runs, and exmd
+warns (without refusing the document) about ones it does not know. Drag
 with the mouse in
 the text pane to select any on-screen text; releasing copies the selection to
 the clipboard as plain text. When the focused block's output contains `http://`

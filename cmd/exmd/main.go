@@ -29,7 +29,7 @@ const usage = `exmd — executable Markdown (runbooks)
 
 Usage:
   exmd DOC [--resume] [--set K=V] [--theme NAME] [--no-session]
-                                    open a runbook in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, esc stops, , settings);
+                                    open a runbook in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, , settings);
                                     --resume restores the last saved session for DOC; --no-session saves nothing
   exmd --resume --list               list saved sessions
   exmd --resume --prune              remove sessions that can no longer be resumed
