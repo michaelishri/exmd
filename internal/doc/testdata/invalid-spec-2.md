@@ -5,6 +5,6 @@ spec: 2
 
 ## Step
 
-```bash:exec
+```bash exec
 echo hi
 ```

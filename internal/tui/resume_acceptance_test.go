@@ -20,16 +20,16 @@ globals: {GREETING, TOKEN: "default"}
 
 ## one
 
-` + "```bash:exec\n" + `export GREETING="hello from one"
+` + "```bash exec\n" + `export GREETING="hello from one"
 echo "one done"
 ` + "```\n" + `
 ## two
 
-` + "```bash:exec\n" + `echo "two sees [$GREETING] [$TOKEN]"
+` + "```bash exec\n" + `echo "two sees [$GREETING] [$TOKEN]"
 ` + "```\n" + `
 ## three
 
-` + "```bash:exec\n" + `echo "three done"
+` + "```bash exec\n" + `echo "three done"
 ` + "```\n"
 
 func acceptanceDoc(t *testing.T) string {
@@ -211,7 +211,7 @@ func TestAcceptanceEditedScriptInvalidatesBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "runbook.md")
-	src := "---\ntype: runbook\n---\n\n```bash:exec\n@helper.sh\n```\n"
+	src := "---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

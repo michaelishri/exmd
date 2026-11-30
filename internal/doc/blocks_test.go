@@ -10,31 +10,41 @@ func TestParseFenceInfo(t *testing.T) {
 		info      string
 		lang      string
 		matched   bool
+		oldStyle  bool
 		wantAttrs []BlockAttribute
+		badQuote  string
 	}{
-		{"bash:exec", "bash", true, nil},
-		{"python3:exec", "python3", true, nil},
-		{"python:exec", "python", true, nil},
-		{"bash:exec ", "bash", true, nil},
-		{" bash:exec", "bash", true, nil},
-		{"bash:exec name=deploy", "bash", true, []BlockAttribute{{Key: "name", Value: "deploy"}}},
-		{"bash:exec a=1 b=2", "bash", true, []BlockAttribute{{Key: "a", Value: "1"}, {Key: "b", Value: "2"}}},
-		{"bash:exec loose", "bash", true, []BlockAttribute{{Key: "loose", Malformed: true}}},
-		{"node-js:exec", "node-js", true, nil},
-		{"bash", "", false, nil},
-		{"exec", "", false, nil},
-		{":exec", "", false, nil},
-		{"bash:execute", "", false, nil},
-		{"bash: exec", "", false, nil},
-		{"bash :", "", false, nil},
-		{"9lang:exec", "", false, nil},
-		{"", "", false, nil},
+		{info: "bash exec", lang: "bash", matched: true},
+		{info: "python3 exec", lang: "python3", matched: true},
+		{info: "python exec", lang: "python", matched: true},
+		{info: "bash exec ", lang: "bash", matched: true},
+		{info: " bash\texec", lang: "bash", matched: true},
+		{info: "bash   exec   tail=6", lang: "bash", matched: true, wantAttrs: []BlockAttribute{{Key: "tail", Value: "6"}}},
+		{info: "bash exec a=1 b=2", lang: "bash", matched: true, wantAttrs: []BlockAttribute{{Key: "a", Value: "1"}, {Key: "b", Value: "2"}}},
+		{info: `bash exec title="Deploy the API" tail=3`, lang: "bash", matched: true,
+			wantAttrs: []BlockAttribute{{Key: "title", Value: "Deploy the API"}, {Key: "tail", Value: "3"}}},
+		{info: `bash exec empty=""`, lang: "bash", matched: true, wantAttrs: []BlockAttribute{{Key: "empty", Value: ""}}},
+		{info: "bash exec a=b=c", lang: "bash", matched: true, wantAttrs: []BlockAttribute{{Key: "a", Value: "b=c"}}},
+		{info: "bash exec loose", lang: "bash", matched: true, wantAttrs: []BlockAttribute{{Key: "loose", Malformed: true}}},
+		{info: "bash exec =6", lang: "bash", matched: true, wantAttrs: []BlockAttribute{{Key: "", Value: "6", Malformed: true}}},
+		{info: `bash exec title="open`, lang: "bash", matched: true, badQuote: `title="open`},
+		{info: "node-js exec", lang: "node-js", matched: true},
+		{info: "bash:exec", lang: "bash", matched: true, oldStyle: true},
+		{info: "python3:exec tail=2", lang: "python3", matched: true, oldStyle: true},
+		{info: "bash"},
+		{info: "exec"},
+		{info: "exec bash"},
+		{info: "bash execute"},
+		{info: "bash title=x exec"},
+		{info: "bash:execute"},
+		{info: "9lang exec"},
+		{info: ""},
 	}
 	for _, tt := range tests {
-		lang, attrs, matched := parseFenceInfo(tt.info)
-		if matched != tt.matched || lang != tt.lang || !reflect.DeepEqual(attrs, tt.wantAttrs) {
-			t.Errorf("parseFenceInfo(%q) = (%q, %v, %v), want (%q, %v, %v)",
-				tt.info, lang, attrs, matched, tt.lang, tt.wantAttrs, tt.matched)
+		got := parseFenceInfo(tt.info)
+		want := fenceInfo{lang: tt.lang, attrs: tt.wantAttrs, matched: tt.matched, oldStyle: tt.oldStyle, badQuote: tt.badQuote}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("parseFenceInfo(%q) = %+v, want %+v", tt.info, got, want)
 		}
 	}
 }

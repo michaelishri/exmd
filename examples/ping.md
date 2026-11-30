@@ -8,12 +8,12 @@ spec: 1
 
 ## Start
 
-```bash:exec
+```bash exec
 ping localhost
 ```
 
 ## Second Process
 
-```bash:exec
+```bash exec
 printenv | sort
 ```

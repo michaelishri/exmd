@@ -16,7 +16,7 @@ type: runbook
 globals: {GREETING}
 ---
 
-` + "```bash:exec\n" + `export GREETING="hello"
+` + "```bash exec\n" + `export GREETING="hello"
 ` + "```\n"
 
 func setupResume(t *testing.T) string {

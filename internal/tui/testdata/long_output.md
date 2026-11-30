@@ -5,6 +5,6 @@ title: Long output
 
 ## Long line
 
-```bash:exec
+```bash exec
 printf '%0200d\n' 0
 ```

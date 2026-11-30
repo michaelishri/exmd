@@ -98,7 +98,6 @@ func TestLoadInvalid(t *testing.T) {
 		}},
 		{"bad yaml", "invalid-bad-yaml.md", false, []string{"invalid frontmatter YAML"}},
 		{"globals string form", "invalid-globals-string.md", false, []string{"`globals` must be a mapping"}},
-		{"unknown attribute", "invalid-unknown-attribute.md", false, []string{"unknown block attribute `name`"}},
 		{"malformed attribute", "invalid-malformed-attribute.md", false, []string{"malformed block attribute `verbose`"}},
 		{"missing script", "invalid-missing-script.md", true, []string{"script file not found"}},
 		{"empty body", "invalid-empty-body.md", false, []string{"empty executable block"}},
@@ -172,7 +171,7 @@ func TestBlockEndLine(t *testing.T) {
 
 func TestBlockEndLineScriptRef(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n\n```bash:exec\n@helper.sh\n```\n\nMy text.\n"
+	src := "---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n\nMy text.\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
@@ -190,7 +189,7 @@ func TestBlockEndLineScriptRef(t *testing.T) {
 
 func TestBlockEndLineWithTrailingBlankBody(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n\n```bash:exec\necho hi\n\n```\n\nMy text.\n"
+	src := "---\ntype: runbook\n---\n\n```bash exec\necho hi\n\n```\n\nMy text.\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
@@ -345,4 +344,74 @@ func TestFrontmatterYAMLErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestBlockAttributeDiagnostics: attribute syntax is checked by the spec
+// (errors), while which attributes exist is exmd's business (warnings that
+// never stop a runbook).
+func TestBlockAttributeDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, fence string
+		severity    Severity
+		want        string
+	}{
+		{"unknown with suggestion", "bash exec tial=6", SeverityWarning, "unknown block attribute `tial` (ignored; did you mean `tail`?)"},
+		{"unknown", "bash exec name=deploy", SeverityWarning, "unknown block attribute `name` (ignored)"},
+		{"bad tail", "bash exec tail=zero", SeverityWarning, "block attribute `tail=zero` ignored: expected a whole number of lines, 1 or more"},
+		{"zero tail", "bash exec tail=0", SeverityWarning, "`tail=0` ignored"},
+		{"repeated", "bash exec tail=2 tail=3", SeverityError, "block attribute `tail` is set more than once"},
+		{"malformed", "bash exec verbose", SeverityError, "malformed block attribute `verbose` (expected key=value)"},
+		{"unterminated", `bash exec title="open`, SeverityError, "unterminated quote in block attribute `title=\"open`"},
+		{"old syntax", "bash:exec", SeverityError, "`bash:exec` is the old fence syntax; write `bash exec`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := loadSource(t, "---\ntype: runbook\n---\n\n```"+tc.fence+"\necho hi\n```\n")
+			var found *Diagnostic
+			for i, d := range res.Diagnostics {
+				if strings.Contains(d.Message, tc.want) {
+					found = &res.Diagnostics[i]
+				}
+			}
+			if found == nil {
+				t.Fatalf("no diagnostic containing %q: %+v", tc.want, res.Diagnostics)
+			}
+			if found.Severity != tc.severity {
+				t.Fatalf("severity = %v, want %v", found.Severity, tc.severity)
+			}
+			if found.Line != 5 || found.Block != 1 {
+				t.Fatalf("diagnostic at line %d block %d, want line 5 block 1", found.Line, found.Block)
+			}
+			if tc.severity == SeverityWarning && res.HasErrors() {
+				t.Fatalf("a warning-only attribute made the document fail: %+v", res.Diagnostics)
+			}
+		})
+	}
+}
+
+// TestTailAttribute: a valid tail=N is clean and readable from the block.
+func TestTailAttribute(t *testing.T) {
+	res := loadSource(t, "---\ntype: runbook\n---\n\n```bash exec tail=6\necho hi\n```\n\n```bash exec\necho\n```\n")
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", res.Diagnostics)
+	}
+	if got := res.Doc.Blocks[0].Tail(); got != 6 {
+		t.Fatalf("Tail() = %d, want 6", got)
+	}
+	if got := res.Doc.Blocks[1].Tail(); got != 0 {
+		t.Fatalf("untailed block Tail() = %d, want 0", got)
+	}
+}
+
+// loadSource loads a document written to a temporary file.
+func loadSource(t *testing.T, src string) *Result {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "doc.md")
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
 }

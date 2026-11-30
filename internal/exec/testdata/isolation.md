@@ -4,12 +4,12 @@ type: runbook
 
 ## one
 
-```bash:exec
+```bash exec
 cd /
 ```
 
 ## two
 
-```bash:exec
+```bash exec
 pwd
 ```

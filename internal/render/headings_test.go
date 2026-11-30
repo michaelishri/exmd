@@ -1,6 +1,7 @@
 package render
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -60,5 +61,33 @@ func TestEveryHeadingHasAMark(t *testing.T) {
 		if out.Headings[i].Line <= out.Headings[i-1].Line {
 			t.Fatalf("marks out of order: %+v", out.Headings)
 		}
+	}
+}
+
+// TestExecBlockHighlightsLikeDisplayBlock: with the language first on the
+// fence, an executable block gets the same syntax colors as a display block.
+func TestExecBlockHighlightsLikeDisplayBlock(t *testing.T) {
+	code := `if true; then echo "hi"; fi`
+	d := loadSource(t, "---\ntype: runbook\n---\n\n```bash exec tail=3\n"+code+"\n```\n\n```bash\n"+code+"\n```\n")
+	out := Render(d, 60, theme.Dark)
+	fg := regexp.MustCompile(`\x1b\[38;2;[0-9;]+m`)
+	var colors [][]string
+	for _, l := range out.Lines {
+		if strings.Contains(ansi.Strip(l), code) {
+			colors = append(colors, fg.FindAllString(l, -1))
+		}
+	}
+	if len(colors) != 2 {
+		t.Fatalf("found %d code lines, want 2", len(colors))
+	}
+	distinct := map[string]bool{}
+	for _, c := range colors[0] {
+		distinct[c] = true
+	}
+	if len(distinct) < 3 {
+		t.Fatalf("executable block is not highlighted: %v", colors[0])
+	}
+	if strings.Join(colors[0], "") != strings.Join(colors[1], "") {
+		t.Fatalf("token colors differ:\nexec    %v\ndisplay %v", colors[0], colors[1])
 	}
 }

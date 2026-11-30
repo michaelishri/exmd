@@ -115,7 +115,7 @@ type: runbook
 
 ## Link
 
-` + "```bash:exec\necho https://only.test/x\n```\n"
+` + "```bash exec\necho https://only.test/x\n```\n"
 	path := filepath.Join(t.TempDir(), "one-url.md")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)

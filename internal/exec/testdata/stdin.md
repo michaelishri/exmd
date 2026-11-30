@@ -4,7 +4,7 @@ type: runbook
 
 ## one
 
-```bash:exec
+```bash exec
 cat
 echo "stdin was empty"
 ```

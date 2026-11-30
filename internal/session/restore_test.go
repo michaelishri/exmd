@@ -15,11 +15,11 @@ type: runbook
 globals: {A, B, C}
 ---
 
-` + "```bash:exec\n" + `export A=one
+` + "```bash exec\n" + `export A=one
 ` + "```\n" + `
-` + "```bash:exec\n" + `export B=two
+` + "```bash exec\n" + `export B=two
 ` + "```\n" + `
-` + "```bash:exec\n" + `export C=three
+` + "```bash exec\n" + `export C=three
 ` + "```\n"
 
 func TestBlockKeysIgnoreProseButTrackCode(t *testing.T) {
@@ -159,7 +159,7 @@ func TestBlockKeysIncludeScriptContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "runbook.md")
-	src := "---\ntype: runbook\n---\n\n```bash:exec\n@helper.sh\n```\n"
+	src := "---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

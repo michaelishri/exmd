@@ -4,12 +4,12 @@ type: runbook
 
 ## one
 
-```python:exec
+```python exec
 raise RuntimeError("boom")
 ```
 
 ## two
 
-```bash:exec
+```bash exec
 echo "never"
 ```

@@ -4,12 +4,12 @@ type: runbook
 
 ## one
 
-```bash:exec
+```bash exec
 sleep 5
 ```
 
 ## two
 
-```bash:exec
+```bash exec
 echo done
 ```

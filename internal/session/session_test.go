@@ -17,12 +17,12 @@ globals: {GREETING, TOKEN: "default"}
 
 ## one
 
-` + "```bash:exec\n" + `export GREETING="hello world"
+` + "```bash exec\n" + `export GREETING="hello world"
 echo one
 ` + "```\n" + `
 ## two
 
-` + "```bash:exec\n" + `echo "[$GREETING] [$TOKEN]"
+` + "```bash exec\n" + `echo "[$GREETING] [$TOKEN]"
 ` + "```\n"
 
 func writeDoc(t *testing.T, src string) string {

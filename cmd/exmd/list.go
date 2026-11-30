@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/michaelishri/exmd/internal/doc"
 	"github.com/michaelishri/exmd/internal/termsafe"
@@ -43,10 +44,10 @@ func cmdList(args []string) int {
 			src = termsafe.Visible(b.ScriptPath)
 		}
 		rows = append(rows, []string{
-			fmt.Sprint(b.Index), b.Lang, b.Kind.String(), fmt.Sprint(b.Line), src,
+			fmt.Sprint(b.Index), b.Lang, b.Kind.String(), fmt.Sprint(b.Line), src, attributeText(b),
 		})
 	}
-	printTable([]string{"ID", "LANG", "KIND", "LINE", "SOURCE"}, rows)
+	printTable([]string{"ID", "LANG", "KIND", "LINE", "SOURCE", "ATTRIBUTES"}, rows)
 
 	errs, warns := res.Counts()
 	printSummary(errs, warns)
@@ -54,4 +55,21 @@ func cmdList(args []string) int {
 		return 2
 	}
 	return 0
+}
+
+// attributeText shows a block's attributes as written on its fence, or a
+// dash when it has none.
+func attributeText(b *doc.Block) string {
+	if len(b.Attrs) == 0 {
+		return "—"
+	}
+	parts := make([]string, 0, len(b.Attrs))
+	for _, a := range b.Attrs {
+		value := a.Value
+		if value == "" || strings.ContainsAny(value, " \t") {
+			value = `"` + value + `"`
+		}
+		parts = append(parts, a.Key+"="+value)
+	}
+	return termsafe.Visible(strings.Join(parts, " "))
 }

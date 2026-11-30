@@ -5,6 +5,6 @@ globals: {OK_VAR: "fine", bad-name: "x", "9lives": seven, DUP: 1, DUP: 2, LIST: 
 
 ## Step
 
-```bash:exec
+```bash exec
 echo hi
 ```

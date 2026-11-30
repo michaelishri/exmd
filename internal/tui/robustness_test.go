@@ -36,7 +36,7 @@ func TestCtrlCQuitsFromSettings(t *testing.T) {
 // instead of crashing.
 func TestReloadMissingScriptReportsError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```bash:exec\n@missing.sh\n```\n"
+	src := "---\ntype: runbook\n---\n# T\n\n```bash exec\n@missing.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestQuitWhileRunOutlivesGrace(t *testing.T) {
 	defer func() { shutdownGrace = old }()
 
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```bash:exec\ntrap '' TERM\nsleep 3\n```\n"
+	src := "---\ntype: runbook\n---\n# T\n\n```bash exec\ntrap '' TERM\nsleep 3\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

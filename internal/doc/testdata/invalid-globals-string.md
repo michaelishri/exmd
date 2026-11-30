@@ -3,6 +3,6 @@ type: runbook
 globals: JOB_ID, AUTHOR="Michael"
 ---
 
-```bash:exec
+```bash exec
 echo hi
 ```

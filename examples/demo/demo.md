@@ -14,7 +14,7 @@ Provide `JOB_NAME` when running (launch-time override, e.g. `--set JOB_NAME=nigh
 
 ## 1. Preflight and point-of-use guards
 
-```bash:exec
+```bash exec
 : "${JOB_NAME:?provide JOB_NAME via a launch-time override (e.g. --set JOB_NAME=nightly)}"
 echo "author:  $AUTHOR"
 echo "note:    $NOTE"
@@ -25,11 +25,11 @@ echo "note:    $NOTE"
 Blocks run in fresh processes (spec §4.5) — working-directory changes do not
 survive a block:
 
-```bash:exec
+```bash exec
 cd /tmp && echo "inside this block: $(pwd)"
 ```
 
-```bash:exec
+```bash exec
 echo "in the next block:   $(pwd)"
 ```
 
@@ -37,7 +37,7 @@ echo "in the next block:   $(pwd)"
 
 `export` is the whole API (spec §4.3):
 
-```bash:exec
+```bash exec
 WORK="$(mktemp -d)"
 export WORK
 echo "workspace: $WORK"
@@ -48,7 +48,7 @@ echo "workspace: $WORK"
 `python` maps to the `python3` adapter (spec §5.2). `os.environ` writes are
 harvested exactly like bash `export`:
 
-```python:exec
+```python exec
 import os
 os.environ["DEPLOY_ID"] = "dpl-" + os.environ["JOB_NAME"]
 print("registered:", os.environ["DEPLOY_ID"])
@@ -61,13 +61,13 @@ directory* (spec §3.2). Shebangs are inert; input arrives via globals.
 
 ### 5.1 From bash
 
-```bash:exec
+```bash exec
 @scripts/prepare.sh
 ```
 
 ### 5.2 From Python
 
-```python3:exec
+```python3 exec
 @scripts/register.py
 ```
 
@@ -75,7 +75,7 @@ directory* (spec §3.2). Shebangs are inert; input arrives via globals.
 
 ### 6.1 Only exported state is harvested
 
-```bash:exec
+```bash exec
 INVISIBLE="set but not exported"   # invisible to later blocks (spec §4.5)
 export UNDECLARED_X="undeclared"   # harvested → warning: ignored (spec §4.4)
 false || echo "survived: || true is the failure escape hatch (spec §4.7)"
@@ -83,7 +83,7 @@ false || echo "survived: || true is the failure escape hatch (spec §4.7)"
 
 ### 6.2 What you should see next
 
-```bash:exec
+```bash exec
 echo "INVISIBLE is: ${INVISIBLE:-<absent — unexported state did not survive>}"
 echo "--- LOG_LINES (a multiline global, harvested losslessly) ---"
 echo "$LOG_LINES"
@@ -94,18 +94,18 @@ echo "--- end ---"
 
 The harvest delta includes removals (spec §4.3):
 
-```bash:exec
+```bash exec
 unset WORK
 echo "WORK unset"
 ```
 
-```bash:exec
+```bash exec
 echo "WORK is now: ${WORK:-<absent — unset propagated>}"
 ```
 
 ## 8. Display-only fences
 
-Fences without `:exec` never execute (spec §3.3):
+Fences without the `exec` word never execute (spec §3.3):
 
 ```bash
 # This block is inert — it renders, it does not run.
@@ -114,7 +114,7 @@ echo "just showing code"
 
 ## 9. Where we ended up
 
-```bash:exec
+```bash exec
 echo "run by $AUTHOR for job $JOB_NAME"
 echo "deploy id: $DEPLOY_ID"
 echo "workspace: ${WORK:-<unset>}"

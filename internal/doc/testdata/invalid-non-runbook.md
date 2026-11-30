@@ -4,6 +4,6 @@ title: Just a doc
 
 ## Not a runbook
 
-```bash:exec
+```bash exec
 echo inert
 ```

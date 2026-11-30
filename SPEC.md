@@ -142,7 +142,7 @@ execution entirely, with zero side effects performed.
 - every executable fence's language has an adapter (§5.2)
 - every adapter's interpreter binary is found on `PATH`
 - every script reference names an existing, regular, readable file
-- no unknown block attributes (§3.1)
+- every block attribute is well formed and set at most once (§3.1)
 
 ---
 
@@ -151,18 +151,29 @@ execution entirely, with zero side effects performed.
 ### 3.1 Fence grammar
 
 ```
-fence-info := lang ":" "exec" [ SP attribute ]*
-attribute  := attr-key "=" attr-value       ; reserved — none defined in v1
+fence-info := lang 1*SP "exec" *( 1*SP attribute )
+attribute  := attr-key "=" attr-value
+attr-key   := 1*( any character except SP, TAB, "=" )
+attr-value := 1*( any character except SP, TAB ) / DQUOTE *( any character except DQUOTE ) DQUOTE
 lang       := ALPHA [ ALPHA / DIGIT / "-" / "_" / "+" ]*
 ```
 
-- ` ```bash:exec ` and ` ```python3:exec ` are executable blocks.
+- ` ```bash exec ` and ` ```python3 exec ` are executable blocks. The language comes
+  first, so Markdown editors and renderers that read the first word of the info string
+  as the language highlight the block as ordinary code.
 - Language matching is case-sensitive against the adapter table (§5.2). `python` is a
   defined alias for `python3`.
-- No whitespace is allowed around `:`.
-- `lang:exec` followed by one or more attributes is a load error in v1. Attributes are
-  reserved so future extensions (`name=deploy`, `on_error=continue`) fail loudly on
-  older runners instead of being silently ignored.
+- `exec` must be the second word, exactly. ` ```bash execute ` or
+  ` ```bash title=x exec ` are display fences.
+- **Attributes** follow `exec` as `key=value` pairs; a value containing spaces is
+  written in double quotes (`title="Deploy the API"`). This specification defines no
+  attributes. They are hints for the runner (for example how much output to show) and
+  MUST NOT change execution semantics (§4). A runner MAY warn about attributes it does
+  not recognise and MUST NOT refuse a document because of them. A malformed attribute
+  (no `=`, an empty key, an unterminated quote) or an attribute set more than once is
+  a load error.
+- Features that change execution are introduced with a new `spec` version, which
+  older runners reject (§2.1), never through attributes.
 - Any other fence — ` ```bash `, ` ```exec `, ` ```sh ` — is display-only and has no
   execution semantics (§3.3).
 - Standard CommonMark fence parsing applies; blocks inside list items or indented
@@ -174,11 +185,11 @@ A block whose body is exactly one line beginning (after trimming) with `@` refer
 a file; the remainder of the line, verbatim, is the path:
 
 ````
-```bash:exec
+```bash exec
 @scripts/deploy.sh
 ```
 
-```python3:exec
+```python3 exec
 @scripts/register_deploy.py
 ```
 ````
@@ -397,7 +408,7 @@ Runners that expose process exit codes SHOULD follow:
 |------|---------|
 | 0    | Success: execution completed; or a non-executing operation (validation, inspection) finished cleanly |
 | 1    | Execution failed: a block exited non-zero (§4.7) |
-| 2    | Spec/usage error: malformed frontmatter, non-runbook document, unsupported `spec` version, unknown language adapter, unknown block attribute, missing script file, missing interpreter, invalid override key, I/O errors |
+| 2    | Spec/usage error: malformed frontmatter, non-runbook document, unsupported `spec` version, unknown language adapter, malformed block attribute, missing script file, missing interpreter, invalid override key, I/O errors |
 
 ---
 
@@ -407,8 +418,8 @@ Runners that expose process exit codes SHOULD follow:
 document     = [ frontmatter ] content
 frontmatter  = "---" LF yaml-mapping "---" LF
 
-fence-info   = lang ":" "exec" [ SP attribute ]
-attribute    = attr-key "=" attr-value        ; none defined in v1 (load error if present)
+fence-info   = lang 1*SP "exec" *( 1*SP attribute )
+attribute    = attr-key "=" attr-value        ; runner hints; none defined by this spec
 lang         = ALPHA *( ALPHA / DIGIT / "-" / "_" / "+" )
 
 script-body  = "@" path                       ; the entire body: exactly one line
@@ -432,27 +443,27 @@ globals: {ENV: staging, IMAGE_TAG: latest, DEPLOY_ID, JOB_NAME}
 
 ## Preflight
 
-```bash:exec
+```bash exec
 : "${JOB_NAME:?run with --set JOB_NAME=<name>}"
 docker info > /dev/null
 ```
 
 ## Build and push
 
-```bash:exec
+```bash exec
 docker build -t "ghcr.io/acme/api:$IMAGE_TAG" .
 docker push "ghcr.io/acme/api:$IMAGE_TAG"
 ```
 
 ## Register the deployment
 
-```python3:exec
+```python3 exec
 @scripts/register_deploy.py
 ```
 
 ## Verify
 
-```bash:exec
+```bash exec
 curl -fsS "https://$ENV.api.acme.dev/healthz"
 echo "deploy $DEPLOY_ID is live"
 ```
@@ -530,7 +541,8 @@ targeting versions they do not implement.
 
 Named here so v1 runners can reject them loudly rather than misinterpret them:
 
-- Block attributes: `name=`, `on_error=`, `timeout=`
+- Execution-changing block options (`name`, `on_error`, `timeout`), introduced with a
+  new `spec` version rather than as attributes
 - `required: [KEY, ...]` — launch-time enforcement of absent globals
 - Per-global metadata: `secret`, `description`, `inherit` (host-env fallback for
   declared names)
@@ -563,8 +575,14 @@ Named here so v1 runners can reject them loudly rather than misinterpret them:
   faithful, and any language that reads environment variables can consume globals
   while any language whose process environment can be observed at exit can set them.
 
-- **Loud rejection of unknown syntax.** Reserved attributes and unknown spec versions
-  fail on older runners instead of executing with different meaning.
+- **Loud rejection of unknown syntax.** Unknown spec versions fail on older runners
+  instead of executing with different meaning. Block attributes are deliberately
+  limited to presentation hints, so an older runner ignoring one never runs a block
+  differently; anything that changes execution needs a new spec version.
+
+- **Language first on the fence.** ` ```bash exec ` keeps the language as the first
+  word of the info string, which is what editors and renderers read, so runbooks are
+  highlighted everywhere and remain ordinary Markdown.
 
 - **Harvest applied even on failure.** Semantics stay total; a future
   `on_error: continue` requires no additional rule.

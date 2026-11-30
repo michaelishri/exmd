@@ -13,38 +13,78 @@ import (
 
 var langRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+\-]*$`)
 
+// fenceInfo is the outcome of parsing a fence info string.
+type fenceInfo struct {
+	lang     string
+	attrs    []BlockAttribute
+	matched  bool   // the fence is executable
+	oldStyle bool   // written in the retired `lang:exec` form
+	badQuote string // the attribute text left open by an unterminated quote
+}
+
+// oldFenceRE matches the retired `lang:exec` form so it can be reported
+// with its replacement instead of silently becoming a display fence.
+var oldFenceRE = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_+\-]*):exec(\s|$)`)
+
 // parseFenceInfo implements the fence-info grammar of SPEC.md §3.1:
 //
-//	fence-info := lang ":" "exec" [ SP attribute ]*
+//	fence-info := lang SP "exec" *( SP attribute )
 //
-// It reports whether the info string selects an executable block. Anything
-// else — `bash`, `exec`, `bash:execute`, `bash : exec` — is a display fence.
-func parseFenceInfo(info string) (lang string, attrs []BlockAttribute, matched bool) {
+// The language comes first, so Markdown editors and renderers highlight the
+// block as ordinary code; the `exec` word makes it executable. Anything else
+// — `bash`, `exec`, `bash execute`, `bash title=x exec` — is a display fence.
+func parseFenceInfo(info string) fenceInfo {
 	info = strings.TrimSpace(info)
-	colon := strings.IndexByte(info, ':')
-	if colon <= 0 {
-		return "", nil, false
+	if m := oldFenceRE.FindStringSubmatch(info); m != nil {
+		return fenceInfo{lang: m[1], matched: true, oldStyle: true}
 	}
-	lang = info[:colon]
-	rest := info[colon+1:]
-	if !langRE.MatchString(lang) {
-		return "", nil, false
+	fields := strings.Fields(info)
+	if len(fields) < 2 || fields[1] != "exec" || !langRE.MatchString(fields[0]) {
+		return fenceInfo{}
 	}
-	switch {
-	case rest == "exec":
-		return lang, nil, true
-	case strings.HasPrefix(rest, "exec ") || strings.HasPrefix(rest, "exec\t"):
-		for _, field := range strings.Fields(rest[len("exec"):]) {
-			key, value, found := strings.Cut(field, "=")
-			if !found || key == "" {
-				attrs = append(attrs, BlockAttribute{Key: field, Malformed: true})
-				continue
-			}
-			attrs = append(attrs, BlockAttribute{Key: key, Value: value})
+	fi := fenceInfo{lang: fields[0], matched: true}
+	rest := strings.TrimSpace(info[len(fields[0]):])
+	rest = strings.TrimSpace(rest[len("exec"):])
+	fi.attrs, fi.badQuote = parseAttributes(rest)
+	return fi
+}
+
+// parseAttributes splits `key=value key="quoted value"` into attributes. A
+// token without `=` or with an empty key is kept as malformed so it can be
+// diagnosed; an unterminated quote ends parsing and is returned.
+func parseAttributes(s string) ([]BlockAttribute, string) {
+	var attrs []BlockAttribute
+	for {
+		s = strings.TrimLeft(s, " \t")
+		if s == "" {
+			return attrs, ""
 		}
-		return lang, attrs, true
-	default:
-		return "", nil, false
+		end := strings.IndexAny(s, " \t=")
+		if end < 0 || s[end] != '=' {
+			if end < 0 {
+				end = len(s)
+			}
+			attrs = append(attrs, BlockAttribute{Key: s[:end], Malformed: true})
+			s = s[end:]
+			continue
+		}
+		key := s[:end]
+		s = s[end+1:]
+		var value string
+		if strings.HasPrefix(s, `"`) {
+			closeAt := strings.IndexByte(s[1:], '"')
+			if closeAt < 0 {
+				return attrs, key + "=" + s
+			}
+			value, s = s[1:1+closeAt], s[2+closeAt:]
+		} else {
+			stop := strings.IndexAny(s, " \t")
+			if stop < 0 {
+				stop = len(s)
+			}
+			value, s = s[:stop], s[stop:]
+		}
+		attrs = append(attrs, BlockAttribute{Key: key, Value: value, Malformed: key == ""})
 	}
 }
 
@@ -55,16 +95,17 @@ func collectBlock(b *ast.FencedCodeBlock, src []byte, starts []int, docdir strin
 		return nil, nil
 	}
 	info := strings.TrimSpace(string(b.Info.Value(src)))
-	lang, attrs, matched := parseFenceInfo(info)
-	if !matched {
+	fi := parseFenceInfo(info)
+	if !fi.matched {
 		return nil, nil
 	}
 
 	blk := &Block{
-		Lang: lang,
-		Line: lineOf(starts, b.Info.Segment.Start),
+		Lang:  fi.lang,
+		Attrs: fi.attrs,
+		Line:  lineOf(starts, b.Info.Segment.Start),
 	}
-	diags := attributeDiags(attrs, blk.Line)
+	diags := attributeDiags(fi, blk.Line)
 
 	segs := b.Lines()
 	blk.BodyLine = blk.Line + 1
@@ -100,17 +141,34 @@ func collectBlock(b *ast.FencedCodeBlock, src []byte, starts []int, docdir strin
 	return blk, diags
 }
 
-// attributeDiags reports v1's reserved block attributes (SPEC.md §3.1).
-func attributeDiags(attrs []BlockAttribute, line int) []Diagnostic {
-	diags := make([]Diagnostic, 0, len(attrs))
-	for _, a := range attrs {
-		if a.Malformed {
+// attributeDiags reports problems on the fence line. Attribute syntax is
+// part of the spec (SPEC.md §3.1), so malformed or repeated attributes and
+// the retired `lang:exec` form are errors. Which attributes exist is up to
+// the runner: exmd warns about ones it does not know (toolAttributeDiags).
+func attributeDiags(fi fenceInfo, line int) []Diagnostic {
+	var diags []Diagnostic
+	if fi.oldStyle {
+		return append(diags, newDiag(SeverityError, line, fmt.Sprintf(
+			"`%s:exec` is the old fence syntax; write `%s exec` (the language first, so editors highlight the block)",
+			fi.lang, fi.lang)))
+	}
+	seen := map[string]bool{}
+	for _, a := range fi.attrs {
+		switch {
+		case a.Malformed:
 			diags = append(diags, newDiag(SeverityError, line,
 				fmt.Sprintf("malformed block attribute `%s` (expected key=value)", a.Key)))
-			continue
+		case seen[a.Key]:
+			diags = append(diags, newDiag(SeverityError, line,
+				fmt.Sprintf("block attribute `%s` is set more than once", a.Key)))
+		default:
+			seen[a.Key] = true
+			diags = append(diags, toolAttributeDiags(a, line)...)
 		}
+	}
+	if fi.badQuote != "" {
 		diags = append(diags, newDiag(SeverityError, line,
-			fmt.Sprintf("unknown block attribute `%s` (v1 defines none; reserved)", a.Key)))
+			fmt.Sprintf("unterminated quote in block attribute `%s`", fi.badQuote)))
 	}
 	return diags
 }

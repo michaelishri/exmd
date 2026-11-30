@@ -60,8 +60,8 @@ func TestCLINeutralizesDocumentControlCharacters(t *testing.T) {
 	dir := t.TempDir()
 	src := "---\ntype: runbook\nglobals:\n  EVIL: \"x\\e]52;c;aGk=\\a\"\n\"bogus\\e[2J\": 1\n---\n" +
 		"# Head \x1b]0;title\x07\n\n" +
-		"```bash:exec\n@scr\x1b[1mipt.sh\n```\n\n" +
-		"```bash:exec bad\x07attr\necho hi\n```\n"
+		"```bash exec\n@scr\x1b[1mipt.sh\n```\n\n" +
+		"```bash exec bad\x07attr\necho hi\n```\n"
 	path := filepath.Join(dir, "doc.md")
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestOpenAndResumeRunPreflight(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```bash:exec\n@missing.sh\n```\n"
+	src := "---\ntype: runbook\n---\n# T\n\n```bash exec\n@missing.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +133,25 @@ func TestCLIFlagHandling(t *testing.T) {
 		_, errOut, code = runCaptured(t, args...)
 		if code != 2 || !strings.Contains(errOut, "needs an interactive terminal") {
 			t.Errorf("%v: exit %d, stderr %q; want to reach the terminal check", args, code, errOut)
+		}
+	}
+}
+
+// TestListShowsAttributes: `exmd list` shows each block's attributes as
+// written on its fence.
+func TestListShowsAttributes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "doc.md")
+	src := "---\ntype: runbook\n---\n\n```bash exec tail=6 title=\"Deploy it\"\necho hi\n```\n\n```python exec\nprint(1)\n```\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code := runCaptured(t, "list", path)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, want := range []string{"ATTRIBUTES", `tail=6 title="Deploy it"`, "—"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("list output missing %q:\n%s", want, out)
 		}
 	}
 }

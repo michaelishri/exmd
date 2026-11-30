@@ -4,6 +4,6 @@ type: runbook
 
 ## Step
 
-```bash:exec verbose
+```bash exec verbose
 echo hi
 ```

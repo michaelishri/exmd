@@ -5,24 +5,24 @@ globals: {SHVAL, PYVAL: "pydefault"}
 
 ## one
 
-```bash:exec
+```bash exec
 @helper.sh
 ```
 
 ## two
 
-```bash:exec
+```bash exec
 echo "[$SHVAL] [$PYVAL]"
 ```
 
 ## three
 
-```python3:exec
+```python3 exec
 @helper.py
 ```
 
 ## four
 
-```bash:exec
+```bash exec
 echo "[$PYVAL]"
 ```

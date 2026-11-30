@@ -16,7 +16,7 @@ const hostileSource = "---\ntype: runbook\ntitle: \"t\\e]0;pwned\\a\"\n---\n" +
 	"# Head \x1b]52;c;aGFja2Vk\x07 one\n\n" +
 	"Text \x1b[31mred\x1b[0m and \x1b]8;;http://evil\x07link\x1b]8;;\x07 \x9b2J end.\n\n" +
 	"```bash\necho \x1b[2J display\n```\n\n" +
-	"```bash:exec\necho \x1b[8mhidden\x1b[28m shown\n```\n\n" +
+	"```bash exec\necho \x1b[8mhidden\x1b[28m shown\n```\n\n" +
 	"~~~\ntilde \x07 fence\n~~~\n\nafter \x1b[1Kfence\n"
 
 // sgrOnly matches the escapes the renderer itself emits: SGR styling only.
