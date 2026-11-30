@@ -67,6 +67,11 @@ type Theme struct {
 	SuccessBright Color
 	ErrorBright   Color
 	RunningBright Color
+
+	// Cursor marks the executable block that holds the cursor in the rail.
+	// It is a blue that stands apart from the state colors, so the selected
+	// block is obvious among running, finished and failed ones.
+	Cursor Color
 }
 
 // Dark is the default theme. Every color the application emits comes from
@@ -95,6 +100,7 @@ var Dark = Theme{
 	SuccessBright:     "#a5e8a8",
 	ErrorBright:       "#ff9b9b",
 	RunningBright:     "#ffc9a3",
+	Cursor:            "#4d9fff",
 }
 
 // Notty is the fallback for terminals without color support: every token is

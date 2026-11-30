@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -14,6 +15,11 @@ import (
 // TestMain keeps every test's automatic session saves inside a temporary
 // directory instead of the user's real config.
 func TestMain(m *testing.M) {
+	// Runs finish synchronously in tests: no clear hold, and a spinner tick
+	// that does not slow the pump down. Tests of either set their own.
+	clearHold = 0
+	spinInterval = time.Millisecond
+
 	dir, err := os.MkdirTemp("", "exmd-tui-test-")
 	if err == nil {
 		_ = os.Setenv("XDG_CONFIG_HOME", dir)
@@ -41,6 +47,9 @@ func pump(t *testing.T, m Model, initial tea.Cmd) Model {
 		if batch, ok := msg.(tea.BatchMsg); ok {
 			queue = append(queue, batch...)
 			continue
+		}
+		if _, ok := msg.(spinTickMsg); ok {
+			continue // tests drive the spinner with advanceSpinner
 		}
 		nm, cmd := m.Update(msg)
 		m = nm.(Model)

@@ -103,6 +103,10 @@ type Model struct {
 	// only read from the snapshot taken before the run and after it ends.
 	engineBusy bool
 
+	// spin is the spinner frame; spinning is true while ticks are scheduled.
+	spin     int
+	spinning bool
+
 	// paneHeight is the height of the body panes (rail, gutter, sidebar,
 	// content block including its padding rows); the viewport itself shows
 	// paneHeight minus the content's two padding rows.
@@ -277,6 +281,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case inlineDoneMsg:
 		m.finalizeInline(msg.index, msg.result)
 		return m, nil
+
+	case spinTickMsg:
+		return m, m.advanceSpinner()
 
 	case tea.ColorProfileMsg:
 		// The terminal's real capabilities, detected by Bubble Tea.
@@ -1058,13 +1065,9 @@ func (m Model) railView() string {
 		return start, m.displayLine(bm.End) - m.content.YOffset() + 1
 	}
 
-	// The selection bar: the highlighted block, or the heading the
-	// scroll-spy is on. Drawn first so the execution status bar below
-	// takes precedence when the two overlap.
-	if m.blockSel >= 0 && m.blockSel < len(m.out.Blocks) {
-		start, end := blockRows(m.blockSel)
-		mark(start, end, m.styles.gutterBar)
-	} else if m.outline.sel >= 0 && m.outline.sel < len(m.outline.entries) {
+	// Outside block selection, the bar sits beside the heading the
+	// scroll-spy is on.
+	if m.blockSel < 0 && m.outline.sel >= 0 && m.outline.sel < len(m.outline.entries) {
 		// The heading's rendered line index (0-based in out.Lines) as a
 		// pane row: the jump scrolls to renderLine-1, and the pane's top
 		// padding row shifts it one further.
@@ -1073,31 +1076,28 @@ func (m Model) railView() string {
 	}
 
 	// Every executed block keeps its status bar while the reader moves.
+	now := time.Now()
 	for index, st := range m.inline {
 		if st == nil || !m.validBlock(index) || (!st.active && !st.done) {
 			continue
 		}
 		style := m.styles.railDone
-		switch {
-		case st.active:
+		switch st.state(now) {
+		case runRunning:
 			style = m.styles.railRun
-		case st.err != nil || st.status != 0:
+		case runFailed:
 			style = m.styles.railFail
-		}
-		if index == m.blockSel {
-			// Brighten the status hue on the block holding the cursor so
-			// it stays visible among other executed blocks.
-			switch {
-			case st.active:
-				style = m.styles.railRunActive
-			case st.err != nil || st.status != 0:
-				style = m.styles.railFailActive
-			default:
-				style = m.styles.railDoneActive
-			}
 		}
 		start, end := blockRows(index)
 		mark(start, end, style)
+	}
+
+	// The block holding the cursor is drawn last, in blue, over its state
+	// bar: which block is selected must never be in doubt. Its state stays
+	// visible in the marker on its label.
+	if m.blockSel >= 0 && m.blockSel < len(m.out.Blocks) {
+		start, end := blockRows(m.blockSel)
+		mark(start, end, m.styles.cursorBar)
 	}
 	return strings.Join(rows, "\n")
 }
@@ -1156,26 +1156,51 @@ func (m Model) buildContentLines() []string {
 		return nil
 	}
 	inserts := m.inlineInsertions()
-	staleLines := make(map[int]bool)
+	suffixes := make(map[int]string)
+	now := time.Now()
 	for index, block := range m.out.Blocks {
-		if st := m.inline[index]; st != nil && st.stale && len(st.lines) > 0 {
-			staleLines[block.Line] = true
+		if s := m.labelSuffix(index, now); s != "" {
+			suffixes[block.Line] = s
 		}
 	}
 	out := make([]string, 0, len(m.out.Lines))
 	for i, l := range m.out.Lines {
-		if staleLines[i] {
-			marker := lipgloss.NewStyle().
-				Foreground(lipgloss.Color(string(m.theme.Warning))).Render("  · stale")
-			room := ansi.StringWidth(l) - ansi.StringWidth(marker)
-			if room > 0 {
-				l = ansi.Truncate(l, room, "") + marker
+		if suffix, ok := suffixes[i]; ok {
+			// The marker follows the label; a label too long for the pane
+			// gives way so the marker always shows.
+			if room := m.content.Width() - ansi.StringWidth(suffix); ansi.StringWidth(l) > room {
+				l = ansi.Truncate(l, max(0, room), "…")
 			}
+			l += suffix
 		}
 		out = append(out, l)
 		out = append(out, inserts[i]...)
 	}
 	return out
+}
+
+// labelSuffix is the status shown after an executed block's label: a
+// spinner while it runs, ✓ or ✗ once it finished, and a note when its
+// output is stale.
+func (m Model) labelSuffix(index int, now time.Time) string {
+	st := m.inline[index]
+	if st == nil {
+		return ""
+	}
+	var s string
+	switch {
+	case !st.active && !st.done:
+	case st.state(now) == runRunning:
+		s = "  " + m.styles.markRun.Render(spinnerFrame(m.spin)+" running")
+	case st.state(now) == runFailed:
+		s = "  " + m.styles.markFail.Render("✗ "+st.failure())
+	default:
+		s = "  " + m.styles.markDone.Render("✓")
+	}
+	if st.stale && len(st.lines) > 0 {
+		s += m.styles.markNote.Render("  · stale")
+	}
+	return s
 }
 
 // contentLines returns what the viewport shows: the document plus the

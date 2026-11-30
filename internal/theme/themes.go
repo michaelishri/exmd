@@ -35,6 +35,7 @@ var (
 		SuccessBright:     "#c3f4bd",
 		ErrorBright:       "#f7b4c7",
 		RunningBright:     "#ffd0ad",
+		Cursor:            "#89b4fa",
 		Syntax: Syntax{
 			Comment: "#6c7086", Keyword: "#cba6f7", String: "#a6e3a1",
 			Function: "#89b4fa", Number: "#fab387", Type: "#f9e2af",
@@ -66,6 +67,7 @@ var (
 		SuccessBright:     "#2a701c",
 		ErrorBright:       "#aa0b2e",
 		RunningBright:     "#c74f08",
+		Cursor:            "#1e66f5",
 		Syntax: Syntax{
 			Comment: "#6c6f85", Keyword: "#8839ef", String: "#40a02b",
 			Function: "#1e66f5", Number: "#fe640b", Type: "#df8e1d",
@@ -97,6 +99,7 @@ var (
 		SuccessBright:     "#bce3a1",
 		ErrorBright:       "#ef9298",
 		RunningBright:     "#e8b27e",
+		Cursor:            "#61afef",
 		Syntax: Syntax{
 			Comment: "#8b929e", Keyword: "#c678dd", String: "#98c379",
 			Function: "#61afef", Number: "#d19a66", Type: "#e5c07b",
@@ -128,6 +131,7 @@ var (
 		SuccessBright:     "#3a7d39",
 		ErrorBright:       "#b83d32",
 		RunningBright:     "#7d5401",
+		Cursor:            "#4078f2",
 		Syntax: Syntax{
 			Comment: "#777a83", Keyword: "#a626a4", String: "#50a14f",
 			Function: "#4078f2", Number: "#986801", Type: "#c18401",
@@ -159,6 +163,7 @@ var (
 		SuccessBright:     "#d2d76a",
 		ErrorBright:       "#ff927d",
 		RunningBright:     "#ffb27a",
+		Cursor:            "#83a598",
 		Syntax: Syntax{
 			Comment: "#928374", Keyword: "#fb4934", String: "#b8bb26",
 			Function: "#83a598", Number: "#d3869b", Type: "#fabd2f",
@@ -190,6 +195,7 @@ var (
 		SuccessBright:     "#5a5a0a",
 		ErrorBright:       "#800510",
 		RunningBright:     "#8f5d11",
+		Cursor:            "#076678",
 		Syntax: Syntax{
 			Comment: "#7c6f64", Keyword: "#9d0006", String: "#79740e",
 			Function: "#076678", Number: "#8f3f71", Type: "#b57614",
@@ -221,6 +227,7 @@ var (
 		SuccessBright:     "#9dffb5",
 		ErrorBright:       "#ff8a8a",
 		RunningBright:     "#ffd29a",
+		Cursor:            "#6fa8ff",
 		Syntax: Syntax{
 			Comment: "#8292c4", Keyword: "#ff79c6", String: "#f1fa8c",
 			Function: "#50fa7b", Number: "#bd93f9", Type: "#8be9fd",
@@ -252,6 +259,7 @@ var (
 		SuccessBright:     "#c2e89a",
 		ErrorBright:       "#f9a0b3",
 		RunningBright:     "#ffc28c",
+		Cursor:            "#7aa2f7",
 		Syntax: Syntax{
 			Comment: "#7a82a8", Keyword: "#bb9af7", String: "#9ece6a",
 			Function: "#7aa2f7", Number: "#ff9e64", Type: "#2ac3de",
@@ -283,6 +291,7 @@ var (
 		SuccessBright:     "#7ee787",
 		ErrorBright:       "#ff7b72",
 		RunningBright:     "#ffcb6b",
+		Cursor:            "#58a6ff",
 		Syntax: Syntax{
 			Comment: "#8b949e", Keyword: "#ff7b72", String: "#a5d6ff",
 			Function: "#d2a8ff", Number: "#79c0ff", Type: "#ffa657",
@@ -314,6 +323,7 @@ var (
 		SuccessBright:     "#14632a",
 		ErrorBright:       "#a3121d",
 		RunningBright:     "#943c00",
+		Cursor:            "#0969da",
 		Syntax: Syntax{
 			Comment: "#6e7781", Keyword: "#cf222e", String: "#0a3069",
 			Function: "#8250df", Number: "#0550ae", Type: "#953800",
@@ -345,6 +355,7 @@ var (
 		SuccessBright:     "#bdc94a",
 		ErrorBright:       "#ee6a66",
 		RunningBright:     "#e87b4a",
+		Cursor:            "#268bd2",
 		Syntax: Syntax{
 			Comment: "#7f9a9f", Keyword: "#859900", String: "#2aa198",
 			Function: "#268bd2", Number: "#d33682", Type: "#b58900",
@@ -376,6 +387,7 @@ var (
 		SuccessBright:     "#4d5f0d",
 		ErrorBright:       "#90181a",
 		RunningBright:     "#85300d",
+		Cursor:            "#268bd2",
 		Syntax: Syntax{
 			Comment: "#657b83", Keyword: "#859900", String: "#2aa198",
 			Function: "#268bd2", Number: "#d33682", Type: "#b58900",
@@ -407,6 +419,7 @@ var (
 		SuccessBright:     "#c5d8b3",
 		ErrorBright:       "#df8a91",
 		RunningBright:     "#e6a892",
+		Cursor:            "#81a1c1",
 		Syntax: Syntax{
 			// Brightened in place to keep Nord's hues; desaturating toward
 			// white made the small code text hard to distinguish.
@@ -440,6 +453,7 @@ var (
 		SuccessBright:     "#456044",
 		ErrorBright:       "#8d3f4a",
 		RunningBright:     "#87583e",
+		Cursor:            "#5e81ac",
 		Syntax: Syntax{
 			Comment: "#7b8799", Keyword: "#5e81ac", String: "#6d8f5b",
 			Function: "#5e81ac", Number: "#8f5f80", Type: "#5d8380",
@@ -471,6 +485,7 @@ var (
 		SuccessBright:     "#b8e2e8",
 		ErrorBright:       "#f294ad",
 		RunningBright:     "#f5b5b2",
+		Cursor:            "#7fb4f5",
 		Syntax: Syntax{
 			Comment: "#7c7794", Keyword: "#c4a7e7", String: "#f6c177",
 			Function: "#9ccfd8", Number: "#ebbcba", Type: "#ebbcba",
@@ -502,6 +517,7 @@ var (
 		SuccessBright:     "#1f5368",
 		ErrorBright:       "#993c3c",
 		RunningBright:     "#94415a",
+		Cursor:            "#2f6fb0",
 		Syntax: Syntax{
 			Comment: "#797593", Keyword: "#907aa9", String: "#56949f",
 			Function: "#286983", Number: "#d7827e", Type: "#a86c1b",
@@ -533,6 +549,7 @@ var (
 		SuccessBright:     "#4d6527",
 		ErrorBright:       "#8e3d3d",
 		RunningBright:     "#9a6033",
+		Cursor:            "#3a94c5",
 		Syntax: Syntax{
 			Comment: "#6b7d72", Keyword: "#a04d4d", String: "#5f7a2f",
 			Function: "#3f7899", Number: "#b89038", Type: "#c07a45",
@@ -564,6 +581,7 @@ var (
 		SuccessBright:     "#c4f06f",
 		ErrorBright:       "#f08a8a",
 		RunningBright:     "#ffb37a",
+		Cursor:            "#59c2ff",
 		Syntax: Syntax{
 			Comment: "#5a6673", Keyword: "#ff8f40", String: "#aad94c",
 			Function: "#ffb454", Number: "#d2a6ff", Type: "#59c2ff",
@@ -595,6 +613,7 @@ var (
 		SuccessBright:     "#6b9000",
 		ErrorBright:       "#c43c3c",
 		RunningBright:     "#c4661f",
+		Cursor:            "#1d7ec2",
 		Syntax: Syntax{
 			Comment: "#adaeb1", Keyword: "#fa8532", String: "#86b300",
 			Function: "#eba400", Number: "#a37acc", Type: "#22a4e6",
