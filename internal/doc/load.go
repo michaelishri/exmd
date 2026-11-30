@@ -76,7 +76,7 @@ func collect(src []byte, starts []int, d *Document, res *Result) {
 				d.Headings = append(d.Headings, collectHeading(t, src, starts))
 			}
 		case *ast.FencedCodeBlock:
-			if b, diags := collectBlock(t, src, starts, d.Dir); b != nil {
+			if b, diags := collectBlock(t, src, starts); b != nil {
 				entries = append(entries, entry{b: b, diags: diags})
 			}
 		}

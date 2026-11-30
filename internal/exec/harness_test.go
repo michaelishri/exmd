@@ -184,23 +184,22 @@ func TestTruncatedDumpIgnored(t *testing.T) {
 	}
 }
 
-// TestPythonImportsBesideSource: blocks run as if started with
-// `python3 FILE`, so modules beside the script — or beside the document for
-// an embedded block — import, and sys.argv[0] names the file.
-func TestPythonImportsBesideSource(t *testing.T) {
+// TestPythonImportsBesideDocument: blocks run in the document's directory
+// with it first on sys.path, so modules beside the document import — also
+// from a file the block calls with runpy.
+func TestPythonImportsBesideDocument(t *testing.T) {
 	src := "---\ntype: runbook\n---\n\n" +
-		"```python exec\n@sub/main.py\n```\n\n" +
+		"```python exec\nimport runpy\nrunpy.run_path(\"sub/main.py\")\n```\n\n" +
 		"```python exec\nimport top\nprint(top.X)\n```\n"
 	files := map[string]string{
-		"sub/main.py":   "import sys, helper\nprint(helper.X, sys.argv[0].endswith('sub/main.py'))\n",
-		"sub/helper.py": "X = 'helper'\n",
-		"top.py":        "X = 'top'\n",
+		"sub/main.py": "import top\nprint(top.X)",
+		"top.py":      "X = 'top'\n",
 	}
 	r, out, errOut := runSource(t, src, files)
 	if r.Failed != nil {
 		t.Fatalf("block %d failed: %s", r.Failed.Index, errOut)
 	}
-	if out != "helper True\ntop\n" {
+	if out != "top\ntop\n" {
 		t.Fatalf("stdout = %q", out)
 	}
 }

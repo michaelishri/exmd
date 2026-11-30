@@ -1,4 +1,4 @@
-"""Referenced via @scripts/register.py — executed by the runner's python3 adapter.
+"""Called with runpy.run_path("scripts/register.py") from a python block.
 
 os.environ writes are harvested exactly like bash `export` (spec §4.3).
 During a full run, WORK and LOG_LINES arrive from earlier blocks; when this

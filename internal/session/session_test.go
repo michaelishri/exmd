@@ -87,10 +87,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := BlockKeys(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := BlockKeys(d)
 	s.Next = 1
 	s.BlockSel = 0
 	s.BlockSelKey = keys[0]

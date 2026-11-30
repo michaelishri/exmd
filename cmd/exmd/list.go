@@ -39,15 +39,11 @@ func cmdList(args []string) int {
 
 	rows := make([][]string, 0, len(res.Doc.Blocks))
 	for _, b := range res.Doc.Blocks {
-		src := "(embedded)"
-		if b.Kind == doc.KindScript {
-			src = termsafe.Visible(b.ScriptPath)
-		}
 		rows = append(rows, []string{
-			fmt.Sprint(b.Index), b.Lang, b.Kind.String(), fmt.Sprint(b.Line), src, attributeText(b),
+			fmt.Sprint(b.Index), b.Lang, fmt.Sprint(b.Line), attributeText(b),
 		})
 	}
-	printTable([]string{"ID", "LANG", "KIND", "LINE", "SOURCE", "ATTRIBUTES"}, rows)
+	printTable([]string{"ID", "LANG", "LINE", "ATTRIBUTES"}, rows)
 
 	errs, warns := res.Counts()
 	printSummary(errs, warns)

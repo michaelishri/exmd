@@ -169,9 +169,7 @@ func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session
 	m.snap = snap
 	m.blockKeys = append([]string(nil), snap.Keys...)
 	if len(m.blockKeys) != len(res.Doc.Blocks) {
-		if keys, err := session.BlockKeys(res.Doc); err == nil {
-			m.blockKeys = keys
-		}
+		m.blockKeys = session.BlockKeys(res.Doc)
 	}
 	m.sessionStarted = true
 	interrupted := m.adoptPlan(plan)

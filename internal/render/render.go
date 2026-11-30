@@ -146,7 +146,7 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 // blockLabel is the single source of truth for an executable block's badge
 // text and its render mark label.
 func blockLabel(b *doc.Block) string {
-	return termsafe.Visible(fmt.Sprintf("%s — line %d · %s", b.Lang, b.Line, blockSource(b)))
+	return termsafe.Visible(fmt.Sprintf("%s — line %d", b.Lang, b.Line))
 }
 
 // boundaries returns the chunk start lines: the first body line, then every
@@ -235,11 +235,4 @@ func dedent(chunk string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-func blockSource(b *doc.Block) string {
-	if b.Kind == doc.KindScript {
-		return b.ScriptPath
-	}
-	return "embedded"
 }

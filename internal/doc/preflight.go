@@ -1,9 +1,7 @@
 package doc
 
 import (
-	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"sort"
 )
@@ -25,36 +23,10 @@ func Interpreter(lang string) (string, bool) {
 }
 
 // Preflight performs the environment-dependent checks of SPEC.md §2.3:
-// script-reference files and interpreter availability. It appends to the
+// interpreter availability. It appends to the
 // result's diagnostics and performs no other side effects.
 func (r *Result) Preflight() {
-	r.preflightScripts()
 	r.preflightInterpreters()
-}
-
-// preflightScripts checks every @script reference once. One os.Open call
-// tests both existence and readability.
-func (r *Result) preflightScripts() {
-	for _, b := range r.Doc.Blocks {
-		if b.Kind != KindScript {
-			continue
-		}
-		f, err := os.Open(b.ScriptAbs)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			r.add(newBlockDiag(SeverityError, b.Line, b.Index, fmt.Sprintf("script file not found: %s", b.ScriptAbs)))
-		case err != nil:
-			r.add(newBlockDiag(SeverityError, b.Line, b.Index, fmt.Sprintf("cannot access script %s: %v", b.ScriptAbs, err)))
-		default:
-			st, statErr := f.Stat()
-			f.Close()
-			if statErr != nil {
-				r.add(newBlockDiag(SeverityError, b.Line, b.Index, fmt.Sprintf("cannot access script %s: %v", b.ScriptAbs, statErr)))
-			} else if st.IsDir() {
-				r.add(newBlockDiag(SeverityError, b.Line, b.Index, fmt.Sprintf("script path is not a regular file: %s", b.ScriptAbs)))
-			}
-		}
-	}
 }
 
 // preflightInterpreters reports unknown languages and missing interpreters.

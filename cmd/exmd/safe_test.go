@@ -91,7 +91,7 @@ func TestOpenAndResumeRunPreflight(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```bash exec\n@missing.sh\n```\n"
+	src := "---\ntype: runbook\n---\n# T\n\n```ruby exec\nputs 1\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestOpenAndResumeRunPreflight(t *testing.T) {
 		if code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
-		if !strings.Contains(out+errOut, "script file not found") {
+		if !strings.Contains(out+errOut, "no adapter for language `ruby`") {
 			t.Errorf("%v: missing pre-flight diagnostic:\n%s%s", args, out, errOut)
 		}
 	}

@@ -90,16 +90,15 @@ func TestLoadInvalid(t *testing.T) {
 	}{
 		{"kitchen sink", "invalid-many.md", true, []string{
 			"no adapter for language `ruby`",
-			"unknown block attribute `name`",
+			"unknown block attribute `name` (ignored)",
 			"malformed block attribute `verbose`",
-			"script file not found",
+			"block attribute `tail` is set more than once",
+			"block attribute `tail=` ignored",
 			"empty executable block",
-			"empty script path",
 		}},
 		{"bad yaml", "invalid-bad-yaml.md", false, []string{"invalid frontmatter YAML"}},
 		{"globals string form", "invalid-globals-string.md", false, []string{"`globals` must be a mapping"}},
 		{"malformed attribute", "invalid-malformed-attribute.md", false, []string{"malformed block attribute `verbose`"}},
-		{"missing script", "invalid-missing-script.md", true, []string{"script file not found"}},
 		{"empty body", "invalid-empty-body.md", false, []string{"empty executable block"}},
 		{"globals names", "invalid-globals-names.md", false, []string{
 			"invalid global name `bad-name`",
@@ -169,7 +168,9 @@ func TestBlockEndLine(t *testing.T) {
 	}
 }
 
-func TestBlockEndLineScriptRef(t *testing.T) {
+// An `@path` body is ordinary code now: script references are gone, so the
+// block keeps its body verbatim and loads without diagnostics.
+func TestAtPathBodyIsOrdinaryCode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
 	src := "---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n\nMy text.\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
@@ -179,11 +180,11 @@ func TestBlockEndLineScriptRef(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(res.Doc.Blocks) != 1 {
-		t.Fatalf("blocks = %d, want 1", len(res.Doc.Blocks))
+	if len(res.Diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", res.Diagnostics)
 	}
-	if b := res.Doc.Blocks[0]; b.Kind != KindScript || b.Line != 5 || b.EndLine != 7 {
-		t.Fatalf("block kind/line/end = %v/%d/%d, want script/5/7", b.Kind, b.Line, b.EndLine)
+	if b := res.Doc.Blocks[0]; b.Body != "@helper.sh" || b.Line != 5 || b.EndLine != 7 {
+		t.Fatalf("block body/line/end = %q/%d/%d", b.Body, b.Line, b.EndLine)
 	}
 }
 
@@ -260,20 +261,21 @@ func TestNonRunbookInert(t *testing.T) {
 	}
 }
 
-func TestScriptResolution(t *testing.T) {
-	res := loadFixture(t, "invalid-missing-script.md", false)
-	b := res.Doc.Blocks[0]
-	if b.Kind != KindScript {
-		t.Fatalf("kind = %v", b.Kind)
+// A called script is the block's own business: pre-flight only checks the
+// document, never the files its code refers to.
+func TestPreflightIgnoresCalledFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "doc.md")
+	src := "---\ntype: runbook\n---\n\n```bash exec\nsource scripts/does-not-exist.sh\n```\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if !filepath.IsAbs(b.ScriptAbs) {
-		t.Fatalf("ScriptAbs not absolute: %q", b.ScriptAbs)
+	res, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if b.ScriptPath != "does/not/exist.sh" {
-		t.Fatalf("ScriptPath = %q", b.ScriptPath)
-	}
-	if _, err := os.Stat(b.ScriptAbs); !os.IsNotExist(err) {
-		t.Fatalf("expected missing file")
+	res.Preflight()
+	if res.HasErrors() {
+		t.Fatalf("a called file must not be a load error: %+v", res.Diagnostics)
 	}
 }
 

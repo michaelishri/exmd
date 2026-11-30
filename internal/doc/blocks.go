@@ -3,7 +3,6 @@ package doc
 import (
 	"bytes"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -89,8 +88,8 @@ func parseAttributes(s string) ([]BlockAttribute, string) {
 }
 
 // collectBlock turns a fenced code block into a *Block, or nil when the
-// fence is display-only (SPEC.md §3.3).
-func collectBlock(b *ast.FencedCodeBlock, src []byte, starts []int, docdir string) (*Block, []Diagnostic) {
+// fence is display-only (SPEC.md §3.2).
+func collectBlock(b *ast.FencedCodeBlock, src []byte, starts []int) (*Block, []Diagnostic) {
 	if b.Info == nil {
 		return nil, nil
 	}
@@ -123,17 +122,6 @@ func collectBlock(b *ast.FencedCodeBlock, src []byte, starts []int, docdir strin
 
 	if strings.TrimSpace(bodyStr) == "" {
 		diags = append(diags, newDiag(SeverityError, blk.Line, "empty executable block"))
-		return blk, diags
-	}
-
-	if p, ok := scriptRef(bodyStr); ok {
-		if p == "" {
-			diags = append(diags, newDiag(SeverityError, blk.BodyLine, "empty script path"))
-		} else {
-			blk.Kind = KindScript
-			blk.ScriptPath = p
-			blk.ScriptAbs = resolvePath(docdir, p)
-		}
 		return blk, diags
 	}
 
@@ -171,28 +159,6 @@ func attributeDiags(fi fenceInfo, line int) []Diagnostic {
 			fmt.Sprintf("unterminated quote in block attribute `%s`", fi.badQuote)))
 	}
 	return diags
-}
-
-// scriptRef reports the path when the body is a single @script line.
-func scriptRef(body string) (string, bool) {
-	lines := strings.Split(body, "\n")
-	if len(lines) != 1 {
-		return "", false
-	}
-	trimmed := strings.TrimSpace(lines[0])
-	if !strings.HasPrefix(trimmed, "@") {
-		return "", false
-	}
-	return strings.TrimSpace(strings.TrimPrefix(trimmed, "@")), true
-}
-
-// resolvePath resolves a script-reference path against the document
-// directory (SPEC.md §3.2); absolute paths are used as-is.
-func resolvePath(dir, p string) string {
-	if filepath.IsAbs(p) {
-		return filepath.Clean(p)
-	}
-	return filepath.Join(dir, filepath.FromSlash(p))
 }
 
 // normalizeNewlines converts CRLF and lone CR to LF (SPEC.md §2.1 accepts

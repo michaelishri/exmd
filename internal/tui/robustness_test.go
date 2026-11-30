@@ -31,12 +31,12 @@ func TestCtrlCQuitsFromSettings(t *testing.T) {
 	}
 }
 
-// TestReloadMissingScriptReportsError: a script that is missing when the
-// viewer opens (or goes missing later) makes reload report the problem
-// instead of crashing.
-func TestReloadMissingScriptReportsError(t *testing.T) {
+// TestReloadPreflightError: a document whose language has no adapter (the
+// interpreter went missing, say) makes reload report the problem instead of
+// rebuilding the viewer around it.
+func TestReloadPreflightError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```bash exec\n@missing.sh\n```\n"
+	src := "---\ntype: runbook\n---\n# T\n\n```ruby exec\nputs 1\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

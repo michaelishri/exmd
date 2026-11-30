@@ -135,10 +135,7 @@ func TestAcceptanceResumeAfterInterruption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := session.BlockKeys(res.Doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := session.BlockKeys(res.Doc)
 	s.Next = 1 // the engine advances before a block executes
 	s.BlockSel = 0
 	s.BlockSelKey = keys[0]
@@ -202,8 +199,9 @@ func TestAcceptanceProseEditStillResumes(t *testing.T) {
 	}
 }
 
-// Editing a referenced script changes the executable block's identity.
-func TestAcceptanceEditedScriptInvalidatesBlock(t *testing.T) {
+// Editing a file a block calls does not change the block's identity: only
+// the block's own source does, so a resume keeps its output.
+func TestAcceptanceEditedCalledFileKeepsBlock(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := t.TempDir()
 	script := filepath.Join(dir, "helper.sh")
@@ -211,7 +209,7 @@ func TestAcceptanceEditedScriptInvalidatesBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "runbook.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n"
+	src := "---\ntype: runbook\n---\n\n```bash exec\nsource helper.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -233,8 +231,8 @@ func TestAcceptanceEditedScriptInvalidatesBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Changed) != 1 {
-		t.Fatalf("edited script did not invalidate its block: %v", plan.Changed)
+	if len(plan.Changed) != 0 || len(plan.Stale) != 0 {
+		t.Fatalf("called-file edit invalidated blocks: changed=%v stale=%v", plan.Changed, plan.Stale)
 	}
 }
 

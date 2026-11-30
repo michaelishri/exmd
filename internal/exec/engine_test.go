@@ -204,14 +204,40 @@ func TestPythonAliasAndTraceback(t *testing.T) {
 	}
 }
 
-func TestScriptRefs(t *testing.T) {
-	result, out, _, _ := runDoc(t, "scripts.md", nil)
+// TestCalledScripts: a block can call a script beside the document with
+// plain code. `source` keeps the script's exports in the harness shell, and
+// runpy.run_path keeps its os.environ writes in the block's process, so both
+// are harvested like any other state change.
+func TestCalledScripts(t *testing.T) {
+	src := "---\ntype: runbook\nglobals: {SHVAL, PYVAL: \"pydefault\"}\n---\n\n" +
+		"```bash exec\nsource helper.sh\n```\n\n" +
+		"```bash exec\necho \"[$SHVAL] [$PYVAL]\"\n```\n\n" +
+		"```python exec\nimport runpy\nrunpy.run_path(\"helper.py\")\n```\n\n" +
+		"```bash exec\necho \"[$PYVAL]\"\n```\n"
+	files := map[string]string{
+		"helper.sh": "export SHVAL=from-script\n",
+		"helper.py": "import os\nos.environ[\"PYVAL\"] = \"py-changed\"\n",
+	}
+	result, out, errOut := runSource(t, src, files)
 	if result.Failed != nil {
-		t.Fatalf("unexpected failure: %v", result.ExitStatus)
+		t.Fatalf("unexpected failure: %v (stderr %q)", result.ExitStatus, errOut)
 	}
 	want := "[from-script] [pydefault]\n[py-changed]\n"
-	if out.String() != want {
-		t.Fatalf("stdout = %q, want %q", out.String(), want)
+	if out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+}
+
+// An `@path` body is ordinary code now, so the shell tries to run it as a
+// command.
+func TestAtPathBodyRunsAsCode(t *testing.T) {
+	result, _, errOut := runSource(t,
+		"---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n", nil)
+	if result.Failed == nil || result.ExitStatus != 127 {
+		t.Fatalf("status = %d, want 127 (command not found)", result.ExitStatus)
+	}
+	if !strings.Contains(errOut, "command not found") {
+		t.Fatalf("stderr = %q", errOut)
 	}
 }
 

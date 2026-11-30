@@ -4,41 +4,29 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"sort"
 
 	"github.com/michaelishri/exmd/internal/doc"
 	"github.com/michaelishri/exmd/internal/exec"
 )
 
-// BlockKeys returns a stable content identity for every executable block.
-// Prose, line numbers and document position are deliberately excluded; script
-// references include the referenced file's bytes, so editing a script changes
-// the key of every block that uses it.
-func BlockKeys(d *doc.Document) ([]string, error) {
+// BlockKeys returns a stable content identity for every executable block:
+// its language and its source. Prose, line numbers and document position are
+// deliberately excluded.
+func BlockKeys(d *doc.Document) []string {
 	counts := make(map[string]int)
 	keys := make([]string, len(d.Blocks))
 	for i, b := range d.Blocks {
 		h := sha256.New()
-		writePart(h, []byte(b.Kind.String()))
 		writePart(h, []byte(b.Lang))
-		if b.Kind == doc.KindScript {
-			writePart(h, []byte(b.ScriptPath))
-			data, err := os.ReadFile(b.ScriptAbs)
-			if err != nil {
-				return nil, fmt.Errorf("script %s: %w", b.ScriptPath, err)
-			}
-			writePart(h, data)
-		} else {
-			writePart(h, []byte(b.Body))
-		}
+		writePart(h, []byte(b.Body))
 		base := hex.EncodeToString(h.Sum(nil))
 		counts[base]++
 		// Identical blocks need distinct identities; the occurrence keeps
 		// them stable when unrelated blocks are inserted.
 		keys[i] = fmt.Sprintf("%s-%d", base[:16], counts[base])
 	}
-	return keys, nil
+	return keys
 }
 
 // InitialState is the §4 state a fresh session would have for this document.
@@ -66,10 +54,7 @@ func (s *Snapshot) Plan(d *doc.Document, overrides map[string]string) (*RestoreP
 	if err := s.Validate(d, overrides); err != nil {
 		return nil, err
 	}
-	keys, err := BlockKeys(d)
-	if err != nil {
-		return nil, err
-	}
+	keys := BlockKeys(d)
 	validKeys := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		validKeys[key] = true

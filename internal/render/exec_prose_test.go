@@ -14,7 +14,7 @@ import (
 // executable block's shaded surface.
 func TestProseAfterExecBlockIsOutsideSurface(t *testing.T) {
 	d := loadSource(t, "---\ntype: runbook\n---\n\n"+
-		"```bash exec\n@scripts/myscript.sh\n```\n\nMy text.\n")
+		"```bash exec\n./scripts/myscript.sh\n```\n\nMy text.\n")
 	out := Render(d, 80, theme.Dark)
 	if len(out.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(out.Blocks))
@@ -32,12 +32,12 @@ func TestProseAfterExecBlockIsOutsideSurface(t *testing.T) {
 		if !strings.Contains(out.Lines[i], execEscape) {
 			t.Fatalf("line %d in block has no exec surface: %q", i, out.Lines[i])
 		}
-		if strings.Contains(ansi.Strip(out.Lines[i]), "@scripts/myscript.sh") {
+		if strings.Contains(ansi.Strip(out.Lines[i]), "./scripts/myscript.sh") {
 			foundCode = true
 		}
 	}
 	if !foundCode {
-		t.Fatal("script reference not rendered inside the block")
+		t.Fatal("the called script not rendered inside the block")
 	}
 	if strings.Contains(out.Lines[bm.End], execEscape) ||
 		strings.TrimSpace(ansi.Strip(out.Lines[bm.End])) != "" {

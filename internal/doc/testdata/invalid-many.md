@@ -18,13 +18,13 @@ echo hi
 echo hi
 ```
 
-```bash exec
-@does/not/exist.sh
+```bash exec tail=2 tail=3
+echo hi
 ```
 
 ```bash exec
 ```
 
-```bash exec
-@ 
+```bash exec tail=
+echo hi
 ```
