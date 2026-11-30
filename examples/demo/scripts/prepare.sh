@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Referenced via @scripts/prepare.sh — sourced by the runner's bash harness.
-# A shebang line is inert (spec §3.2); input arrives via globals.
+# Called with `source scripts/prepare.sh` from a bash block, so the exported
+# state is harvested like any other export (spec §4.3).
 
 mkdir -p "$WORK/staging"
 printf 'artifact\n' > "$WORK/staging/artifact.txt"

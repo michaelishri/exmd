@@ -102,10 +102,7 @@ func TestRestoredActiveRunIsMarkedStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := session.BlockKeys(res.Doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := session.BlockKeys(res.Doc)
 	s.BlockSel = 0
 	s.BlockSelKey = keys[0]
 	s.Blocks = []session.BlockSnapshot{{

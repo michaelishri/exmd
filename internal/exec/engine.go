@@ -265,12 +265,8 @@ func (s *Session) executeBlock(ctx context.Context, b *doc.Block, emit func(Even
 	return status
 }
 
-// stageSource writes an embedded block to the staging directory. Script
-// references already point at a file and need no staging.
+// stageSource writes the block's source to the staging directory.
 func (s *Session) stageSource(b *doc.Block, adapter Adapter, emit func(Event)) (string, int) {
-	if b.Kind == doc.KindScript {
-		return b.ScriptAbs, 0
-	}
 	p := filepath.Join(s.tmpDir, fmt.Sprintf("block-%03d.%s", b.Index, adapter.Ext))
 	if err := os.WriteFile(p, []byte(b.Body), 0o600); err != nil {
 		s.warn(emit, "cannot stage block source: %v", err)

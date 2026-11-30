@@ -25,17 +25,11 @@ globals: {A, B, C}
 func TestBlockKeysIgnoreProseButTrackCode(t *testing.T) {
 	path := writeDoc(t, threeBlockSource)
 	d := load(t, path)
-	keys, err := BlockKeys(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := BlockKeys(d)
 
 	prosePath := writeDoc(t, threeBlockSource+"\nextra prose\n")
 	proseDoc := load(t, prosePath)
-	proseKeys, err := BlockKeys(proseDoc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	proseKeys := BlockKeys(proseDoc)
 	if !reflect.DeepEqual(keys, proseKeys) {
 		t.Fatalf("prose edit changed block keys: %v -> %v", keys, proseKeys)
 	}
@@ -43,10 +37,7 @@ func TestBlockKeysIgnoreProseButTrackCode(t *testing.T) {
 	edited := strings.Replace(threeBlockSource, "export B=two", "export B=changed", 1)
 	codePath := writeDoc(t, edited)
 	codeDoc := load(t, codePath)
-	codeKeys, err := BlockKeys(codeDoc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	codeKeys := BlockKeys(codeDoc)
 	if reflect.DeepEqual(keys, codeKeys) {
 		t.Fatal("editing a block did not change its key")
 	}
@@ -59,10 +50,7 @@ func TestPlanRollsBackAtChangedBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := BlockKeys(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := BlockKeys(d)
 	s.Keys = keys
 
 	s.Blocks = []BlockSnapshot{
@@ -125,10 +113,7 @@ func TestPlanWithoutChangesRestoresFinalState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := BlockKeys(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := BlockKeys(d)
 	s.Keys = keys
 	final := exec.SessionState{
 		Globals: map[string]string{"A": "one"},
@@ -152,30 +137,25 @@ func TestPlanWithoutChangesRestoresFinalState(t *testing.T) {
 	}
 }
 
-func TestBlockKeysIncludeScriptContents(t *testing.T) {
+// A block's identity is its own source: files its code calls are outside the
+// document, so editing one never changes a block key.
+func TestBlockKeysIgnoreCalledFiles(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "helper.sh")
 	if err := os.WriteFile(script, []byte("echo old\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "runbook.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n"
+	src := "---\ntype: runbook\n---\n\n```bash exec\nsource helper.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d := load(t, path)
-	before, err := BlockKeys(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := BlockKeys(d)
 	if err := os.WriteFile(script, []byte("echo new\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	after, err := BlockKeys(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if before[0] == after[0] {
-		t.Fatal("script edit did not change block key")
+	if after := BlockKeys(d); !reflect.DeepEqual(before, after) {
+		t.Fatalf("script edit changed block keys: %v -> %v", before, after)
 	}
 }

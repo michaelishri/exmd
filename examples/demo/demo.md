@@ -54,21 +54,23 @@ os.environ["DEPLOY_ID"] = "dpl-" + os.environ["JOB_NAME"]
 print("registered:", os.environ["DEPLOY_ID"])
 ```
 
-## 5. Script references
+## 5. Calling a script
 
-A body that is a single `@path` line executes a file relative to *this document's
-directory* (spec §3.2). Shebangs are inert; input arrives via globals.
+Blocks run in *this document's directory*, so a script beside the runbook is an
+ordinary call. `source` it to keep its exported state; a plain invocation runs
+it as its own command.
 
 ### 5.1 From bash
 
 ```bash exec
-@scripts/prepare.sh
+source scripts/prepare.sh
 ```
 
 ### 5.2 From Python
 
-```python3 exec
-@scripts/register.py
+```python exec
+import runpy
+runpy.run_path("scripts/register.py")
 ```
 
 ## 6. Closed world and value fidelity

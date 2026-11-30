@@ -40,7 +40,7 @@ func (m *Model) reloadDocument() {
 
 	m.captureSnapshot()
 	if m.snap == nil {
-		m.flash = "reload failed: cannot read the document's scripts"
+		m.flash = "reload failed: no session to replay"
 		return
 	}
 	plan, err := m.snap.Plan(res.Doc, m.overrides)
@@ -54,11 +54,7 @@ func (m *Model) reloadDocument() {
 		m.inlineSession = nil
 	}
 	m.doc = res.Doc
-	if keys, err := session.BlockKeys(res.Doc); err == nil {
-		m.blockKeys = keys
-	} else {
-		m.blockKeys = nil
-	}
+	m.blockKeys = session.BlockKeys(res.Doc)
 	// Rebuild inline state from the plan: blocks whose identity changed have
 	// no restored entry and must start completely fresh.
 	m.inline = map[int]*inlineState{}

@@ -130,10 +130,7 @@ func New(d *doc.Document, overrides map[string]string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := BlockKeys(d)
-	if err != nil {
-		return nil, err
-	}
+	keys := BlockKeys(d)
 	present, diags := d.ResolveGlobals(overrides)
 	for _, dg := range diags {
 		if dg.Severity == doc.SeverityError {

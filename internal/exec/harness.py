@@ -7,10 +7,9 @@ os.fsencode round-trips names and values losslessly, including
 multi-line values (§4.3). The dump ends with a `__MDEXEC_END=` record; a
 dump without it was cut short and is ignored.
 
-The block runs as if started with `python3 FILE` (§5.1.4): sys.argv[0] is
-its file and sys.path[0] its directory — the script's own directory for a
-script reference, the document's directory (the working directory) for an
-embedded block — so modules beside it import.
+The block runs as if started with `python3 FILE` in the document's directory
+(§5.1.4): sys.argv[0] is its file and sys.path[0] the working directory, so
+modules beside the document import.
 """
 import atexit
 import os
@@ -28,14 +27,7 @@ def __mdexec_dump():
         f.write(b"__MDEXEC_END=\x00")
 
 
-def __mdexec_source_dir():
-    block_dir = os.path.dirname(os.path.abspath(__mdexec_block))
-    if block_dir == os.path.dirname(os.path.abspath(__file__)):
-        return os.getcwd()  # staged embedded block: the document's directory
-    return block_dir
-
-
 atexit.register(__mdexec_dump)
 sys.argv[0] = __mdexec_block
-sys.path[0] = __mdexec_source_dir()
+sys.path[0] = os.getcwd()
 runpy.run_path(__mdexec_block, run_name="__main__")

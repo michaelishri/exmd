@@ -42,7 +42,6 @@ whose execution surface is a TUI (see README.md).
 - **document** — a UTF-8 Markdown file (LF or CRLF line endings).
 - **runbook** — a document whose frontmatter declares `type: runbook`.
 - **block** — a fenced code block (CommonMark) whose info string matches §3.1.
-- **script reference** — a block whose body is a `@path` one-liner (§3.2).
 - **adapter** — the per-language machinery that executes a block and reports its
   environment delta (§5).
 - **global** — a variable in the document's global namespace, declared in frontmatter
@@ -141,7 +140,6 @@ execution entirely, with zero side effects performed.
 - global names valid, values scalar (§2.2)
 - every executable fence's language has an adapter (§5.2)
 - every adapter's interpreter binary is found on `PATH`
-- every script reference names an existing, regular, readable file
 - every block attribute is well formed and set at most once (§3.1)
 
 ---
@@ -175,48 +173,11 @@ lang       := ALPHA [ ALPHA / DIGIT / "-" / "_" / "+" ]*
 - Features that change execution are introduced with a new `spec` version, which
   older runners reject (§2.1), never through attributes.
 - Any other fence — ` ```bash `, ` ```exec `, ` ```sh ` — is display-only and has no
-  execution semantics (§3.3).
+  execution semantics (§3.2).
 - Standard CommonMark fence parsing applies; blocks inside list items or indented
   contexts still execute, in document order.
 
-### 3.2 Script references
-
-A block whose body is exactly one line beginning (after trimming) with `@` references
-a file; the remainder of the line, verbatim, is the path:
-
-````
-```bash exec
-@scripts/deploy.sh
-```
-
-```python3 exec
-@scripts/register_deploy.py
-```
-````
-
-- Relative paths resolve against **docdir** — never the runner's cwd — so a runbook
-  behaves identically no matter where the runner is invoked from. Absolute
-  paths are used as-is. There is no `~` expansion, no variable expansion, and no
-  quoting grammar: every character after `@` (trimmed) is part of the path, spaces
-  included.
-- The fence language selects the adapter and is authoritative; file extensions are
-  not interpreted.
-- A body consisting of one `@`-line plus any further line is embedded code (this keeps
-  e.g. a Python block starting with a decorator distinguishable). An empty body is a
-  load error.
-- Script references execute with semantics identical to embedded code: same
-  environment composition, same harvest, same failure handling. For the bash adapter
-  this means the script is sourced into the harness shell: a shebang line is inert,
-  and `$0`/argv carry no meaning — input arrives via globals.
-- Pre-flight verifies existence, regular-file, and readability (§2.3).
-- The block's *effective source* is the referenced file's contents; interfaces that
-  display block source (source views, validation output) SHOULD show the referenced
-  path and line number alongside.
-
-Binary tools do not get fence languages; invoke them from a bash block. Fences execute
-code whose state the runner harvests; binaries are just commands.
-
-### 3.3 Display fences
+### 3.2 Display fences
 
 Any fence not matching §3.1 is inert. In particular, ` ```bash ` blocks never execute
 and have no state effects. This is what makes runbooks safely embeddable in ordinary
@@ -242,10 +203,9 @@ block_env := (host_env − declared_names) ∪ current_globals
 implements masking (§2.2); the union means globals override, and declared-but-absent
 names are simply absent.
 
-Blocks run with their working directory set to **docdir** (§3.2), so relative paths
-in block code resolve against the document's directory, matching how script
-references resolve. This does not weaken isolation (§4.5): `cd` within a block still
-does not survive it.
+Blocks run with their working directory set to **docdir** — never the runner's cwd —
+so a runbook behaves identically no matter where the runner is invoked from. This does
+not weaken isolation (§4.5): `cd` within a block still does not survive it.
 
 ### 4.3 State propagation (harvest)
 
@@ -350,9 +310,8 @@ of this specification.
 
 An adapter for language `L` MUST:
 
-1. Execute the block source (embedded code, or the referenced file for script
-   references) in a process whose environment is the composed environment (§4.2) and
-   whose stdin is empty (§4.6).
+1. Execute the block's source in a process whose environment is the composed
+   environment (§4.2) and whose stdin is empty (§4.6).
 2. Report, on completion, the process's final environment delta (§4.3) — names
    added/changed/removed, values lossless.
 3. Pass the process's exit status through unchanged.
@@ -408,7 +367,7 @@ Runners that expose process exit codes SHOULD follow:
 |------|---------|
 | 0    | Success: execution completed; or a non-executing operation (validation, inspection) finished cleanly |
 | 1    | Execution failed: a block exited non-zero (§4.7) |
-| 2    | Spec/usage error: malformed frontmatter, non-runbook document, unsupported `spec` version, unknown language adapter, malformed block attribute, missing script file, missing interpreter, invalid override key, I/O errors |
+| 2    | Spec/usage error: malformed frontmatter, non-runbook document, unsupported `spec` version, unknown language adapter, malformed block attribute, missing interpreter, invalid override key, I/O errors |
 
 ---
 
@@ -421,9 +380,6 @@ frontmatter  = "---" LF yaml-mapping "---" LF
 fence-info   = lang 1*SP "exec" *( 1*SP attribute )
 attribute    = attr-key "=" attr-value        ; runner hints; none defined by this spec
 lang         = ALPHA *( ALPHA / DIGIT / "-" / "_" / "+" )
-
-script-body  = "@" path                       ; the entire body: exactly one line
-path         = 1*CHAR                         ; any characters except NUL and newline
 
 global-name  = ( ALPHA / "_" ) *( ALPHA / DIGIT / "_" )
 ```
@@ -458,7 +414,8 @@ docker push "ghcr.io/acme/api:$IMAGE_TAG"
 ## Register the deployment
 
 ```python3 exec
-@scripts/register_deploy.py
+import runpy
+runpy.run_path("scripts/register_deploy.py")
 ```
 
 ## Verify
@@ -499,7 +456,7 @@ Reference-runner view (illustrative; presentation conventions are interface, not
 ▶ [1/4] bash — line 9
 ▶ [2/4] bash — line 15
 #2: sha256:9f2c… pushed
-▶ [3/4] python3 — @scripts/register_deploy.py (line 21)
+▶ [3/4] python3 — line 21
 ▶ [4/4] bash — line 26
 {"health":"ok"}
 deploy dpl_42 is live
@@ -549,7 +506,6 @@ Named here so v1 runners can reject them loudly rather than misinterpret them:
 - Built-in values (`DATE` auto-fill and friends)
 - `${VAR}` host-environment references in global defaults
 - Opt-in `{{name}}` interpolation
-- Arguments to script references (`@script.sh --flag`)
 - Output capture into globals beyond env mechanics
 - `--only` / `--from` (partial runs, resume)
 - Parallel or conditional blocks
@@ -605,16 +561,17 @@ Named here so v1 runners can reject them loudly rather than misinterpret them:
 - **Duplicate globals keys:** rely on yaml.v3's duplicate-key detection or post-check.
 - **Markdown parsing:** use a CommonMark parser (e.g. `goldmark`) and walk code-block
   nodes for fence info strings and bodies; do not regex the document.
-- **bash harness:** snapshot the composed environment; `eval` embedded source (or
-  `source` the referenced script) inside a controlled shell; dump `env -0` from an
+- **bash harness:** snapshot the composed environment; `eval` the block's source
+  inside a controlled shell; dump `env -0` from an
   `EXIT` trap; diff the NUL-delimited snapshots. The trap must fire even when user
   code exits early (`set -e`, `exit`), and the harness must preserve the user exit
   status.
 - **python adapter:** generated wrapper — a prelude snapshots `os.environ` and
   registers an `atexit` hook that writes the delta to a runner-provided side channel
   (an extra file descriptor or a temp-file path in an internal environment variable);
-  embedded source then runs via `exec(compile(...))`, script references via `runpy`.
-  Uncaught exceptions print a traceback and exit 1, as usual.
+  the block's source then runs via `exec(compile(...))` with `__file__` and
+  `sys.path[0]` pointing at docdir. Uncaught exceptions print a traceback and
+  exit 1, as usual.
 - **Shared load path:** frontmatter parsing, block extraction, and validation are one
   code path used by `check`, `list`, `globals`, `print`, and the TUI.
 - **Process management:** each block runs in its own process group for clean Ctrl-C

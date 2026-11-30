@@ -2,23 +2,6 @@ package doc
 
 import "path/filepath"
 
-// BlockKind distinguishes embedded code from script references (SPEC.md §3.2).
-type BlockKind int
-
-const (
-	// KindEmbedded is code written directly inside the fence.
-	KindEmbedded BlockKind = iota
-	// KindScript is a single-line `@path` script reference.
-	KindScript
-)
-
-func (k BlockKind) String() string {
-	if k == KindScript {
-		return "script"
-	}
-	return "embedded"
-}
-
 // BlockAttribute is a `key=value` attribute from a fence info string
 // (SPEC.md §3.1). The spec defines none; they are hints for the runner and
 // never change execution.
@@ -30,16 +13,13 @@ type BlockAttribute struct {
 
 // Block is one executable fenced code block (SPEC.md §3).
 type Block struct {
-	Index      int // 1-based among executable blocks, in document order
-	Lang       string
-	Attrs      []BlockAttribute // in fence order
-	Kind       BlockKind
-	Body       string // embedded source with normalized newlines; "" for script references
-	ScriptPath string // referenced path exactly as written (after `@`)
-	ScriptAbs  string // ScriptPath resolved against the document directory
-	Line       int    // 1-based line of the fence info string
-	BodyLine   int    // 1-based line of the first body line
-	EndLine    int    // 1-based line of the closing fence (one past the last body line when unclosed)
+	Index    int // 1-based among executable blocks, in document order
+	Lang     string
+	Attrs    []BlockAttribute // in fence order
+	Body     string           // the block's source with normalized newlines
+	Line     int              // 1-based line of the fence info string
+	BodyLine int              // 1-based line of the first body line
+	EndLine  int              // 1-based line of the closing fence (one past the last body line when unclosed)
 }
 
 // Heading is a top-level Markdown heading, used for the document outline.

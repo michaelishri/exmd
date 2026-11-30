@@ -20,13 +20,13 @@ func TestDemoPythonBlockStandalone(t *testing.T) {
 	}
 	index := -1
 	for i, b := range res.Doc.Blocks {
-		if b.Kind == doc.KindScript && b.ScriptPath == "scripts/register.py" {
+		if strings.Contains(b.Body, "scripts/register.py") {
 			index = i
 			break
 		}
 	}
 	if index < 0 {
-		t.Fatal("demo has no register.py script block")
+		t.Fatal("demo has no register.py block")
 	}
 
 	for _, overrides := range []map[string]string{
@@ -88,7 +88,7 @@ func TestDemoRunbook(t *testing.T) {
 	checks := []string{
 		"in the next block:",          // §4.5 isolation (pwd back at docdir)
 		"registered: dpl-",            // §5.2 python alias harvest (block 4)
-		"prepared ",                   // §3.2 script reference (helper.sh ran)
+		"prepared ",                   // §5.1 sourced script (helper.sh ran)
 		"first line\nsecond",          // §4.3 lossless multiline (LOG_LINES)
 		"<absent — unexported",        // unexported state invisible
 		"<absent — unset propagated>", // unset removal (§4.3)
