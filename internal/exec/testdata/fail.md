@@ -5,19 +5,19 @@ globals: {BEFORE}
 
 ## one
 
-```bash:exec
+```bash exec
 export BEFORE="survives"
 echo "about to fail"
 ```
 
 ## two
 
-```bash:exec
+```bash exec
 exit 3
 ```
 
 ## three
 
-```bash:exec
+```bash exec
 echo "never runs"
 ```

@@ -48,7 +48,7 @@ func bashDoc(blocks ...string) string {
 	var sb strings.Builder
 	sb.WriteString("---\ntype: runbook\nglobals: {A, B}\n---\n")
 	for _, b := range blocks {
-		sb.WriteString("\n```bash:exec\n" + b + "\n```\n")
+		sb.WriteString("\n```bash exec\n" + b + "\n```\n")
 	}
 	return sb.String()
 }
@@ -189,8 +189,8 @@ func TestTruncatedDumpIgnored(t *testing.T) {
 // an embedded block — import, and sys.argv[0] names the file.
 func TestPythonImportsBesideSource(t *testing.T) {
 	src := "---\ntype: runbook\n---\n\n" +
-		"```python:exec\n@sub/main.py\n```\n\n" +
-		"```python:exec\nimport top\nprint(top.X)\n```\n"
+		"```python exec\n@sub/main.py\n```\n\n" +
+		"```python exec\nimport top\nprint(top.X)\n```\n"
 	files := map[string]string{
 		"sub/main.py":   "import sys, helper\nprint(helper.X, sys.argv[0].endswith('sub/main.py'))\n",
 		"sub/helper.py": "X = 'helper'\n",

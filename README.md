@@ -15,13 +15,13 @@ globals: {ENV: staging, IMAGE_TAG: latest, DEPLOY_ID}
 
 ## Build
 
-```bash:exec
+```bash exec
 docker build -t "ghcr.io/acme/api:$IMAGE_TAG" .
 ```
 
 ## Register
 
-```python3:exec
+```python3 exec
 os.environ["DEPLOY_ID"] = register_deployment()
 ```
 ````
@@ -33,7 +33,7 @@ This repo deliberately separates the two. Don't confuse them:
 | | **The specification** | **The tool** |
 |---|---|---|
 | Lives in | `SPEC.md` | `exmd` — this repo's Go implementation |
-| Defines | The document format and execution semantics: frontmatter schema, `globals`, `lang:exec` fences, `@script` references, the env-harvest state rule, failure behavior | Everything about *using* the runner: the TUI, rendering, colors, progress views, keybindings |
+| Defines | The document format and execution semantics: frontmatter schema, `globals`, `lang exec` fences, `@script` references, the env-harvest state rule, failure behavior | Everything about *using* the runner: the TUI, rendering, colors, progress views, keybindings |
 | Normative? | Yes — a versioned contract (v1); any runner, in any language, can conform | No — one conforming implementation of the spec |
 | Changes when | The format or semantics evolve (bump the `spec:` version) | Whenever the UX improves — no spec impact |
 

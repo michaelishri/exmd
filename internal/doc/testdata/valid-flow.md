@@ -7,12 +7,12 @@ globals: {ENV: staging, JOB_ID, NOTE: "hello from frontmatter"}
 
 ## Step one
 
-```bash:exec
+```bash exec
 echo "$ENV $NOTE ${JOB_ID:-absent}"
 ```
 
 ## Step two
 
-```bash:exec
+```bash exec
 export JOB_ID="j-42"
 ```

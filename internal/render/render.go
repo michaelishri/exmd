@@ -120,9 +120,6 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 			})
 			mark := &out.Blocks[len(out.Blocks)-1]
 			out.appendBadge(blk, th)
-			// Strip the :exec suffix so chroma picks the right lexer; this
-			// only affects rendering, never execution (SPEC.md §9).
-			chunk = stripExecSuffix(chunk)
 			start := len(out.Lines)
 			out.appendGlamour(chunk, execRenderer, "")
 			if color {
@@ -237,14 +234,6 @@ func dedent(chunk string) string {
 			lines[i] = l[minIndent:]
 		}
 	}
-	return strings.Join(lines, "\n")
-}
-
-// stripExecSuffix rewrites the first fence's `lang:exec` info string to
-// `lang` so glamour's chroma lexer resolves.
-func stripExecSuffix(chunk string) string {
-	lines := strings.SplitN(chunk, "\n", 2)
-	lines[0] = strings.Replace(lines[0], ":exec", "", 1)
 	return strings.Join(lines, "\n")
 }
 

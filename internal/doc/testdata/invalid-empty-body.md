@@ -4,5 +4,5 @@ type: runbook
 
 ## Step
 
-```bash:exec
+```bash exec
 ```

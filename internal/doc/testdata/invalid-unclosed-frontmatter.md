@@ -4,6 +4,6 @@ title: No closing marker
 
 ## Heading
 
-```bash:exec
+```bash exec
 echo hi
 ```

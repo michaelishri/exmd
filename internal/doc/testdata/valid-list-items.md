@@ -4,12 +4,12 @@ type: runbook
 
 - item one
 
-  ```bash:exec
+  ```bash exec
   echo inside list
   ```
 
 - item two
 
-  ```bash:exec
+  ```bash exec
   echo also inside list
   ```

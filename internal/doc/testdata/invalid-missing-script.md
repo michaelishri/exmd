@@ -4,6 +4,6 @@ type: runbook
 
 ## Step
 
-```bash:exec
+```bash exec
 @does/not/exist.sh
 ```

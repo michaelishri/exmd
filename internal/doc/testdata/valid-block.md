@@ -8,6 +8,6 @@ globals:
 
 ## Step
 
-```bash:exec
+```bash exec
 echo "$ENV"
 ```

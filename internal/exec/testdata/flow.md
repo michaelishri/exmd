@@ -5,7 +5,7 @@ globals: {GREETING, DECLARED_CHECK: "declared default"}
 
 ## one
 
-```bash:exec
+```bash exec
 export GREETING="hello world"
 HIDDEN="invisible"
 export UNDECLARED="noisy"
@@ -14,20 +14,20 @@ echo "hello from block 1"
 
 ## two
 
-```bash:exec
+```bash exec
 echo "[$GREETING]"
 echo "[${HIDDEN:-absent}]"
 ```
 
 ## three
 
-```bash:exec
+```bash exec
 unset GREETING
 ```
 
 ## four
 
-```bash:exec
+```bash exec
 echo "[${GREETING:-absent}]"
 echo "[${UNDECLARED:-absent}]"
 ```

@@ -6,6 +6,6 @@ globals: {ENV: staging}
 
 ## Step
 
-```bash:exec
+```bash exec
 echo "windows line endings: $ENV"
 ```

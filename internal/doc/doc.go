@@ -19,8 +19,9 @@ func (k BlockKind) String() string {
 	return "embedded"
 }
 
-// BlockAttribute is an attribute from a fence info string. v1 defines none
-// (SPEC.md §3.1); attributes are recorded so they can be diagnosed.
+// BlockAttribute is a `key=value` attribute from a fence info string
+// (SPEC.md §3.1). The spec defines none; they are hints for the runner and
+// never change execution.
 type BlockAttribute struct {
 	Key       string
 	Value     string
@@ -31,6 +32,7 @@ type BlockAttribute struct {
 type Block struct {
 	Index      int // 1-based among executable blocks, in document order
 	Lang       string
+	Attrs      []BlockAttribute // in fence order
 	Kind       BlockKind
 	Body       string // embedded source with normalized newlines; "" for script references
 	ScriptPath string // referenced path exactly as written (after `@`)

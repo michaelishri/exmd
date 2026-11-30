@@ -30,7 +30,7 @@ func TestViewerNeutralizesControlCharacters(t *testing.T) {
 	path := filepath.Join(dir, "doc.md")
 	src := "---\ntype: runbook\ntitle: \"T\\e]0;pwned\\a\"\n---\n" +
 		"# One \x1b]52;c;aGk=\x07\n\n## Two \x1b[8mhidden\n\n" +
-		"```bash:exec\necho \x1b[2J hi\n```\n"
+		"```bash exec\necho \x1b[2J hi\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

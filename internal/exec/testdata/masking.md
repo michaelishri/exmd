@@ -5,18 +5,18 @@ globals: {FROM_HOST: "from-default"}
 
 ## one
 
-```bash:exec
+```bash exec
 echo "$FROM_HOST"
 ```
 
 ## two
 
-```bash:exec
+```bash exec
 export FROM_HOST="changed-by-block"
 ```
 
 ## three
 
-```bash:exec
+```bash exec
 echo "$FROM_HOST"
 ```

@@ -4,6 +4,6 @@ type: runbook
 
 ## Step
 
-```bash:exec
+```bash exec
 echo no globals key
 ```
