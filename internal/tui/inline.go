@@ -64,6 +64,10 @@ type inlineState struct {
 	showsRunning bool
 	rerun        bool
 
+	// expanded shows every kept line of a block whose fence limits its
+	// output with tail=N (toggled with o).
+	expanded bool
+
 	ch       chan exec.Event
 	finished chan struct{} // closed when the engine run returns
 	cancel   context.CancelFunc
@@ -180,6 +184,7 @@ func (m *Model) beginInlineRun() tea.Cmd {
 	// running row until the new output is revealed.
 	st.rerun = st.done
 	st.revealAt = time.Now().Add(clearHold)
+	st.expanded = false
 	st.active, st.done, st.stale = true, false, false
 	st.lines, st.pending, st.result, st.err = nil, "", nil, nil
 	st.status, st.box, st.urlIndex = 0, nil, 0
@@ -369,10 +374,15 @@ func (m *Model) rebuildInlineBox(index int) {
 	// While the clear hold lasts the box shows no output at all, so a
 	// rerun visibly replaces what was there even when it prints the same.
 	if !st.holding(now) {
-		if st.dropped > 0 {
+		visible := st.rendered
+		if hidden := m.tailHidden(index); hidden > 0 {
+			// tail=N: only the last N lines, with the rest one key away.
+			visible = st.rendered[len(st.rendered)-m.doc.Blocks[index].Tail():]
+			lines = append(lines, row(muted, fmt.Sprintf("… %d earlier line(s) — o to show all", hidden+st.dropped)))
+		} else if st.dropped > 0 {
 			lines = append(lines, row(muted, fmt.Sprintf("… %d earlier line(s) not shown", st.dropped)))
 		}
-		lines = append(lines, st.rendered...)
+		lines = append(lines, visible...)
 		if st.active && (st.pending != "" || st.overflow) {
 			// The line still being written, e.g. a progress bar.
 			lines = append(lines, row(body, cleanOutputLine(st.pending)))

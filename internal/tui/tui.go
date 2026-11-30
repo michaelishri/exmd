@@ -602,6 +602,9 @@ func (m *Model) handleBlockKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 				m.selectBlock(m.blockSel - 1)
 			}
 			return nil, true
+		case "o":
+			m.toggleTail()
+			return nil, true
 		case "g":
 			m.selectBlock(0)
 			return nil, true
@@ -1007,7 +1010,12 @@ func (m Model) keyHints() string {
 	case m.inlineActive():
 		hints = []string{"esc stop", "q quit"}
 	case m.blockSel >= 0:
-		hints = []string{"j/k blocks", "enter run", "c copy", "r reload", "esc back", "q quit"}
+		hints = []string{"j/k blocks", "enter run", "c copy"}
+		// The tail toggle sits early so a narrow footer does not cut it.
+		if hint := m.tailHint(); hint != "" {
+			hints = append(hints, hint)
+		}
+		hints = append(hints, "r reload", "esc back", "q quit")
 	case m.focus == focusOutline:
 		hints = []string{"j/k navigate", "enter jump", "` blocks", "tab content", "r reload", "q quit"}
 	default:
