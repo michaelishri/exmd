@@ -6,7 +6,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/michaelishri/exmd/internal/exec"
@@ -44,53 +43,6 @@ func allCells(cells []string, want string) bool {
 func labelOf(m Model, index int) string {
 	lines := m.rawContentLines()
 	return ansi.Strip(lines[m.displayLine(m.out.Blocks[index].Line)])
-}
-
-// TestCursorBarIsBlueInEveryState: the block holding the cursor is drawn
-// with the blue cursor bar whether it is idle, finished or failed, while
-// other executed blocks keep their state colors.
-func TestCursorBarIsBlueInEveryState(t *testing.T) {
-	defer useProfile(colorprofile.TrueColor)()
-	m := newViewerFromDoc(t, 120, 40, "../../internal/exec/testdata/fail.md", nil)
-	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
-	m = pressKey(m, runeKey('g'))
-	m = pressKey(m, runeKey('`'))
-	cursor := m.styles.cursorBar.Render("▌")
-
-	if !allCells(railFor(m, 0), cursor) {
-		t.Fatalf("idle selected block: rail %q, want the cursor bar", railFor(m, 0))
-	}
-
-	m = runSelectedBlock(t, m) // block 1 succeeds
-	if !allCells(railFor(m, 0), cursor) {
-		t.Fatal("finished selected block should keep the blue cursor bar")
-	}
-
-	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
-	m = runSelectedBlock(t, m) // block 2 fails
-	if m.inline[1].status == 0 {
-		t.Fatal("test setup: block 2 should fail")
-	}
-	if !allCells(railFor(m, 1), cursor) {
-		t.Fatal("failed selected block should show the blue cursor bar")
-	}
-	if !allCells(railFor(m, 0), m.styles.railDone.Render("▌")) {
-		t.Fatal("the finished block without the cursor should keep its green bar")
-	}
-
-	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyUp})
-	if !allCells(railFor(m, 1), m.styles.railFail.Render("▌")) {
-		t.Fatal("the failed block without the cursor should keep its red bar")
-	}
-	if !allCells(railFor(m, 0), cursor) {
-		t.Fatal("the cursor bar did not follow the selection")
-	}
-
-	// Outside block selection the bar beside the heading is unchanged.
-	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if strings.Contains(m.railView(), cursor) {
-		t.Fatal("the cursor bar stayed after leaving block selection")
-	}
 }
 
 // TestStatusMarkers: an executed block's label ends with its state, so the

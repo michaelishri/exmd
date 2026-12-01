@@ -29,11 +29,11 @@ every theme.
 ## Adding a new theme
 
 1. Add a complete `Theme` literal in `internal/theme/themes.go`. Fill **every**
-   token: canvas/panel/element shades, borders, text roles, state colors, bright
-   state variants, `Cursor`, `CodePanel`, `ExecPanel`, and all nine `Syntax`
-   fields. `Cursor` is the blue bar on the selected executable block: it must
-   reach 3:1 against `Background` and differ from every state color
-   (`TestCursorStandsOut`).
+   token: canvas/panel/element shades, borders, text roles, state colors,
+   `CodePanel`, `ExecPanel`, and all nine `Syntax` fields. The selected
+   block's shade is not a token: `Theme.ExecSelected()` lifts `ExecPanel`
+   (lighter on dark themes, darker on light ones), and code colors are
+   tuned for it (`TestSelectedSurfaceIsVisible`).
    Leave nothing empty except on `Notty`.
 2. Add it to `registry` (and `aliases` if useful). `Names()` drives `Resolve`
    errors and the help text, so no separate list is needed.

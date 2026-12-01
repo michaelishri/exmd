@@ -108,11 +108,10 @@ func TestArrowsMoveBlocks(t *testing.T) {
 	}
 }
 
-// TestBlockRailSpansBlock checks that a selected code block's rail bar
-// spans its whole extent, starting at the badge's row (the first row under
-// the content's top padding).
+// TestBlockRailSpansBlock checks that, without color, a selected code
+// block's rail bar spans its whole extent, below the badge's row.
 func TestBlockRailSpansBlock(t *testing.T) {
-	defer useProfile(colorprofile.TrueColor)()
+	defer useProfile(colorprofile.Ascii)()
 
 	m := newViewer(t, 120, 40)
 	got := enterBlockModeFromFirstHeading(t, m)
@@ -175,10 +174,10 @@ func TestRunSelectedBlockInline(t *testing.T) {
 
 	mm, cmd := got.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got = mm.(Model)
-	// While running, the selected block keeps its blue cursor bar and its
-	// label shows the running marker.
-	if !strings.Contains(got.View().Content, got.styles.cursorBar.Render("▌")) {
-		t.Fatal("running selected block's rail should be the blue cursor")
+	// While running, the rail shows the running state and the label shows
+	// the running marker.
+	if !allCells(railFor(got, 0), got.styles.railRun.Render("▌")) {
+		t.Fatal("running selected block's rail should show the running state")
 	}
 	if !strings.Contains(ansi.Strip(got.View().Content), " running") {
 		t.Fatal("running block's label has no running marker")
@@ -230,9 +229,9 @@ func TestRunSelectedBlockInline(t *testing.T) {
 	if strings.TrimSpace(ansi.Strip(last)) != "" {
 		t.Fatalf("no empty last row in the output box: %q", ansi.Strip(last))
 	}
-	// On success the cursor stays blue and the label shows ✓.
-	if !strings.Contains(got.View().Content, got.styles.cursorBar.Render("▌")) {
-		t.Fatal("successful selected block's rail should be the blue cursor")
+	// On success the rail is green and the label shows ✓.
+	if !allCells(railFor(got, 0), got.styles.railDone.Render("▌")) {
+		t.Fatal("successful selected block's rail should be green")
 	}
 	if !strings.Contains(got.View().Content, got.styles.markDone.Render("✓")) {
 		t.Fatal("successful block's label has no ✓")
@@ -287,9 +286,6 @@ func TestInlineOutputsPersistAcrossRuns(t *testing.T) {
 	viewLines := strings.Split(got.View().Content, "\n")
 	for _, index := range []int{0, 1} {
 		wantStyle := got.styles.railDone
-		if index == got.blockSel {
-			wantStyle = got.styles.cursorBar
-		}
 		bm := got.out.Blocks[index]
 		start := got.displayLine(bm.Line+1) - got.content.YOffset() + 1
 		end := got.displayLine(bm.End) - got.content.YOffset() + 1
@@ -391,8 +387,8 @@ func TestInlineFailureRailTurnsRed(t *testing.T) {
 	if got.inline[1].status == 0 {
 		t.Fatalf("expected a failing block, status = %d", got.inline[1].status)
 	}
-	if !strings.Contains(got.View().Content, got.styles.cursorBar.Render("▌")) {
-		t.Fatal("failed selected block's rail should be the blue cursor")
+	if !allCells(railFor(got, 1), got.styles.railFail.Render("▌")) {
+		t.Fatal("failed selected block's rail should be red")
 	}
 	want := got.styles.markFail.Render(fmt.Sprintf("✗ exit %d", got.inline[1].status))
 	if !strings.Contains(got.View().Content, want) {

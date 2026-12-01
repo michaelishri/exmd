@@ -63,9 +63,6 @@ func TestDarkTokensComplete(t *testing.T) {
 		"Error":             Dark.Error,
 		"Warning":           Dark.Warning,
 		"Running":           Dark.Running,
-		"SuccessBright":     Dark.SuccessBright,
-		"ErrorBright":       Dark.ErrorBright,
-		"RunningBright":     Dark.RunningBright,
 	} {
 		if c == "" {
 			t.Errorf("Dark.%s is empty", name)
@@ -122,8 +119,6 @@ func TestThemesComplete(t *testing.T) {
 			"Rule": th.Rule, "CodePanel": th.CodePanel, "ExecPanel": th.ExecPanel,
 			"Primary": th.Primary, "Success": th.Success, "Error": th.Error,
 			"Warning": th.Warning, "Running": th.Running,
-			"SuccessBright": th.SuccessBright, "ErrorBright": th.ErrorBright,
-			"RunningBright": th.RunningBright, "Cursor": th.Cursor,
 		}
 		// dark derives its syntax colors from the general roles.
 		if th.Syntax != (Syntax{}) {
@@ -168,10 +163,6 @@ func TestNottyTokensEmpty(t *testing.T) {
 			"Error":              th.Error,
 			"Warning":            th.Warning,
 			"Running":            th.Running,
-			"SuccessBright":      th.SuccessBright,
-			"ErrorBright":        th.ErrorBright,
-			"RunningBright":      th.RunningBright,
-			"Cursor":             th.Cursor,
 			"Syntax.Comment":     th.Syntax.Comment,
 			"Syntax.Keyword":     th.Syntax.Keyword,
 			"Syntax.String":      th.Syntax.String,
@@ -189,24 +180,36 @@ func TestNottyTokensEmpty(t *testing.T) {
 	}
 }
 
-// TestCursorStandsOut: the block cursor must be visible against the canvas
-// (3:1, the contrast asked of non-text indicators) and must not be mistaken
-// for a state color.
-func TestCursorStandsOut(t *testing.T) {
+// TestSelectedSurfaceIsVisible: the selected block's code surface must be
+// clearly different from the normal one, lighter on dark themes and darker on
+// light ones, and code text must stay readable on it.
+func TestSelectedSurfaceIsVisible(t *testing.T) {
 	for _, name := range Names() {
 		th, err := Resolve(name, true)
 		if err != nil || th.Name == Notty.Name {
 			continue
 		}
-		if c := Contrast(th.Cursor, th.Background); c < 3 {
-			t.Errorf("%s: cursor %s has contrast %.2f against %s, want ≥ 3", name, th.Cursor, c, th.Background)
+		sel := th.ExecSelected()
+		if sel == th.ExecPanel {
+			t.Errorf("%s: selected surface equals the normal one (%s)", name, sel)
 		}
-		for role, c := range map[string]Color{
-			"Success": th.Success, "Error": th.Error, "Running": th.Running,
-			"SuccessBright": th.SuccessBright, "ErrorBright": th.ErrorBright, "RunningBright": th.RunningBright,
-		} {
-			if c == th.Cursor {
-				t.Errorf("%s: cursor matches %s", name, role)
+		if c := Contrast(sel, th.ExecPanel); c < 1.15 {
+			t.Errorf("%s: selected %s vs normal %s has contrast %.2f, want ≥ 1.15", name, sel, th.ExecPanel, c)
+		}
+		lumSel, _ := luminance(sel)
+		lumNormal, _ := luminance(th.ExecPanel)
+		bgLum, _ := luminance(th.Background)
+		dark := bgLum < 0.5
+		if dark && lumSel <= lumNormal || !dark && lumSel >= lumNormal {
+			t.Errorf("%s: selected surface goes the wrong way (dark theme: %v)", name, dark)
+		}
+		syn := AdjustSyntax(th)
+		for tok, c := range map[string]Color{"Keyword": syn.Keyword, "String": syn.String, "Comment": syn.Comment} {
+			if th.Syntax == (Syntax{}) {
+				continue
+			}
+			if r := Contrast(c, sel); r < 4.5 {
+				t.Errorf("%s: %s %s has contrast %.2f on the selected surface, want ≥ 4.5", name, tok, c, r)
 			}
 		}
 	}

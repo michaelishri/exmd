@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/ansi"
 	"charm.land/glamour/v2/styles"
 	xansi "github.com/charmbracelet/x/ansi"
@@ -35,6 +36,9 @@ type BlockMark struct {
 	End      int // exclusive rendered line after the block's last line
 	Label    string
 	BlockRef *doc.Block
+	// Selected holds the block's code rows (Line+1 up to End) drawn on the
+	// selected shade, for the block that holds the cursor. Nil without color.
+	Selected []string
 }
 
 // Output is the rendered document.
@@ -64,22 +68,25 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 	bounds := boundaries(d)
 	srcLines := safeLines(strings.Split(string(d.Source), "\n"))
 
-	var style, execStyle ansi.StyleConfig
+	var style, execStyle, selStyle ansi.StyleConfig
 	if color {
 		style = styleFor(th)
-		execStyle = execStyleFor(th)
+		execStyle = execStyleFor(th, th.ExecPanel)
+		selStyle = execStyleFor(th, th.ExecSelected())
 	} else {
 		style = styles.ASCIIStyleConfig
 	}
 	canvas := backgroundEscape(th.Background)
 	exec := backgroundEscape(th.ExecPanel)
+	selected := backgroundEscape(th.ExecSelected())
 
 	// Build the renderers once: glamour's setup is expensive and the same
 	// two styles are used for every chunk in the document.
 	renderer := newRenderer(style, width)
-	execRenderer := renderer
+	execRenderer, selRenderer := renderer, renderer
 	if color {
 		execRenderer = newRenderer(execStyle, width)
+		selRenderer = newRenderer(selStyle, width)
 	}
 
 	for i, b := range bounds {
@@ -126,8 +133,8 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 				paintExecLines(out.Lines[start:], width, canvas, exec)
 				// Glamour's code block has a blank row above its first code
 				// line; add a matching shaded blank row below the last one.
-				out.Lines = append(out.Lines,
-					canvas+" "+exec+strings.Repeat(" ", width-1)+"\x1b[0m")
+				out.Lines = append(out.Lines, shadedRow(width, canvas, exec))
+				mark.Selected = selectedRows(chunk, selRenderer, width, canvas, selected, len(out.Lines)-start)
 			}
 			// The surface ends at the shaded blank row; the plain spacing
 			// row below it belongs to the page, not to the block.
@@ -141,6 +148,24 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 	}
 
 	return out
+}
+
+func shadedRow(width int, canvas, surface string) string {
+	return canvas + " " + surface + strings.Repeat(" ", width-1) + "\x1b[0m"
+}
+
+// selectedRows renders a block's code rows again on the selected shade. It
+// goes through the same steps as the normal rows so both have the same
+// height; when they do not, the block simply shows no selected shade.
+func selectedRows(chunk string, r *glamour.TermRenderer, width int, canvas, surface string, want int) []string {
+	var tmp Output
+	tmp.appendGlamour(chunk, r, "")
+	paintExecLines(tmp.Lines, width, canvas, surface)
+	tmp.Lines = append(tmp.Lines, shadedRow(width, canvas, surface))
+	if len(tmp.Lines) != want {
+		return nil
+	}
+	return tmp.Lines
 }
 
 // blockLabel is the single source of truth for an executable block's badge

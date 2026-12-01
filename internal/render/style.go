@@ -135,7 +135,7 @@ func styleFor(th theme.Theme) gansi.StyleConfig {
 	c.ImageText.Color = strPtr(string(th.TextMuted))
 	c.HorizontalRule.Color = strPtr(string(th.Rule))
 
-	codeText := strPtr(string(theme.AdjustForSurface(th.Text, th.ExecPanel, 4.5)))
+	codeText := strPtr(string(theme.AdjustForSurface(th.Text, th.ExecSelected(), 4.5)))
 	c.Code.StylePrimitive.Color = codeText
 	c.Code.StylePrimitive.BackgroundColor = strPtr(string(th.CodePanel))
 	c.CodeBlock.StylePrimitive.Color = codeText
@@ -159,7 +159,7 @@ func chromaFor(th theme.Theme) *gansi.Chroma {
 	}
 	s := theme.AdjustSyntax(th)
 	adj := func(c theme.Color) theme.Color {
-		return theme.AdjustForSurface(c, th.ExecPanel, 4.5)
+		return theme.AdjustForSurface(c, th.ExecSelected(), 4.5)
 	}
 	text := strPtr(string(adj(th.Text)))
 	bright := strPtr(string(adj(th.Bright)))
@@ -220,7 +220,7 @@ func chromaFor(th theme.Theme) *gansi.Chroma {
 // a dedicated syntax palette (dark and notty).
 func legacyChroma(th theme.Theme) *gansi.Chroma {
 	adj := func(c theme.Color) string {
-		return string(theme.AdjustForSurface(c, th.ExecPanel, 4.5))
+		return string(theme.AdjustForSurface(c, th.ExecSelected(), 4.5))
 	}
 	text := strPtr(adj(th.Text))
 	bright := strPtr(adj(th.Bright))
@@ -279,9 +279,9 @@ func colorPtr(c theme.Color) *string { return strPtr(string(c)) }
 // execStyleFor is styleFor with the executable shade on the code block's
 // primitive (the margin cells); the code text rows are painted by
 // paintExecLines, since the chroma formatter clears their background.
-func execStyleFor(th theme.Theme) gansi.StyleConfig {
+func execStyleFor(th theme.Theme, surface theme.Color) gansi.StyleConfig {
 	c := styleFor(th)
-	c.CodeBlock.StylePrimitive.BackgroundColor = strPtr(string(th.ExecPanel))
+	c.CodeBlock.StylePrimitive.BackgroundColor = strPtr(string(surface))
 	return c
 }
 

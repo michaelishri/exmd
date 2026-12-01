@@ -749,6 +749,7 @@ func (m *Model) enterBlockMode() {
 // the sidebar highlight on the heading whose section owns that block.
 func (m *Model) selectBlock(index int) {
 	m.blockSel = index
+	m.setContent()
 	m.revealBlock()
 	if heading := m.headingForBlock(); heading >= 0 {
 		m.outline.sel = heading
@@ -761,6 +762,7 @@ func (m *Model) selectBlock(index int) {
 func (m *Model) exitBlockMode() {
 	idx := m.headingForBlock()
 	m.blockSel = -1
+	m.setContent()
 	if idx >= 0 {
 		m.outline.sel = idx
 	}
@@ -1098,12 +1100,11 @@ func (m Model) railView() string {
 		mark(start, end, style)
 	}
 
-	// The block holding the cursor is drawn last, in blue, over its state
-	// bar: which block is selected must never be in doubt. Its state stays
-	// visible in the marker on its label.
-	if m.blockSel >= 0 && m.blockSel < len(m.out.Blocks) {
+	// With color, the selected block shows on its code background. Without
+	// it there is no background to change, so a plain bar marks the block.
+	if m.blockSel >= 0 && m.blockSel < len(m.out.Blocks) && !m.colorEnabled() {
 		start, end := blockRows(m.blockSel)
-		mark(start, end, m.styles.cursorBar)
+		mark(start, end, lipgloss.NewStyle())
 	}
 	return strings.Join(rows, "\n")
 }
@@ -1169,8 +1170,17 @@ func (m Model) buildContentLines() []string {
 			suffixes[block.Line] = s
 		}
 	}
-	out := make([]string, 0, len(m.out.Lines))
-	for i, l := range m.out.Lines {
+	lines := m.out.Lines
+	if m.validBlock(m.blockSel) {
+		// The selected block's code rows come from their own render on the
+		// selected shade; its output box keeps the normal one.
+		if bm := m.out.Blocks[m.blockSel]; len(bm.Selected) == bm.End-bm.Line-1 {
+			lines = append([]string(nil), lines...)
+			copy(lines[bm.Line+1:bm.End], bm.Selected)
+		}
+	}
+	out := make([]string, 0, len(lines))
+	for i, l := range lines {
 		if suffix, ok := suffixes[i]; ok {
 			// The marker follows the label; a label too long for the pane
 			// gives way so the marker always shows.

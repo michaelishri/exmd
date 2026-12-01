@@ -46,11 +46,6 @@ type styles struct {
 	railDone  lipgloss.Style
 	railFail  lipgloss.Style
 
-	// cursorBar marks the executable block that holds the cursor: bold
-	// blue whatever the block's state, so it stands out among the state
-	// bars. The block's state moves to the status marker on its label.
-	cursorBar lipgloss.Style
-
 	// The status markers shown at the end of an executed block's label:
 	// a spinner while it runs, ✓ when it succeeded, ✗ when it failed.
 	markRun  lipgloss.Style
@@ -135,9 +130,6 @@ func newStyles(th theme.Theme) styles {
 		Foreground(lipgloss.Color(string(th.Success)))
 	s.railFail = lipgloss.NewStyle().
 		Foreground(lipgloss.Color(string(th.Error)))
-
-	s.cursorBar = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(string(th.Cursor))).Bold(true)
 
 	s.markRun = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Running)))
 	s.markDone = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Success)))
