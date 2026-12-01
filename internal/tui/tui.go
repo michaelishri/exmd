@@ -1022,10 +1022,7 @@ func padRow(s string, width int) string {
 // text: the footer paints the whole band with one style.
 func (m Model) keyHints() string {
 	if m.settings.open {
-		if m.settings.page == settingsThemePage {
-			return "↑↓ preview · enter save · esc cancel"
-		}
-		return "enter open · esc close"
+		return m.settingsFooterText()
 	}
 	var hints []string
 	switch {

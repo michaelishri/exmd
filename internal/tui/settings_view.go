@@ -7,6 +7,13 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
 // settingsView renders the settings panel in the sidebar slot. Colors come
 // from the active theme, so moving the cursor restyles the panel as well as
 // the document behind it.
@@ -41,8 +48,16 @@ func (m Model) settingsView(height int) string {
 		if len(rows) > 1 {
 			rows[1] = title.Render(" Settings")
 		}
-		if len(rows) > 3 {
-			rows[3] = selected.Render("  Theme")
+		labels := []string{"Theme", "Load .env file: " + onOff(m.settings.envFile)}
+		for i, label := range labels {
+			if 3+i >= len(rows) {
+				break
+			}
+			if i == m.settings.menuRow {
+				rows[3+i] = selected.Render("  " + label)
+			} else {
+				rows[3+i] = base.Render("  " + label)
+			}
 		}
 	case settingsThemePage:
 		if len(rows) > 1 {

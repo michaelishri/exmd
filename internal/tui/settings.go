@@ -14,22 +14,37 @@ const (
 	settingsThemePage
 )
 
+// The rows of the settings menu, in display order.
+const (
+	menuRowTheme = iota
+	menuRowEnvFile
+	menuRows
+)
+
 // settingsModel holds the settings panel state. "original" is the theme in
 // effect when the panel was opened, so Esc can restore it without a save.
 type settingsModel struct {
 	open     bool
 	page     settingsPage
-	cursor   int
+	cursor   int // highlighted theme on the theme page
 	offset   int
 	original theme.Theme
 	themes   []theme.Theme
+
+	// menuRow is the highlighted row of the menu page; envFile is the
+	// load_env_file preference as shown there.
+	menuRow int
+	envFile bool
 }
 
 // saveConfig is a variable so tests can intercept writes.
 var saveConfig = config.Save
 
 func newSettingsModel(current theme.Theme) settingsModel {
-	s := settingsModel{original: current}
+	s := settingsModel{original: current, envFile: true}
+	if cfg, err := config.Load(); err == nil {
+		s.envFile = cfg.EnvFileEnabled()
+	}
 	for _, name := range theme.Names() {
 		if name == "auto" {
 			continue
@@ -81,7 +96,26 @@ func (m Model) settingsFooterText() string {
 	if m.settings.page == settingsThemePage {
 		return "↑↓ preview · enter save · esc cancel"
 	}
-	return "enter open · esc close"
+	if m.settings.menuRow == menuRowEnvFile {
+		return "↑↓ move · enter toggle · esc close"
+	}
+	return "↑↓ move · enter open · esc close"
+}
+
+// toggleEnvFile flips the load_env_file preference and saves it. The host
+// environment is fixed when the viewer starts (SPEC.md §4.2), so the change
+// applies to the next launch, not to blocks already running here.
+func (m *Model) toggleEnvFile() {
+	next := !m.settings.envFile
+	m.settings.envFile = next
+	// Keep every other saved preference: only this one changes.
+	cfg, _ := config.Load()
+	cfg.LoadEnvFile = &next
+	if err := saveConfig(cfg); err != nil {
+		m.flash = ".env loading not saved: " + err.Error()
+		return
+	}
+	m.flash = ".env loading " + onOff(next) + " — applies next time exmd starts"
 }
 
 // previewTheme moves the cursor and immediately repaints the whole app with
@@ -131,8 +165,21 @@ func (m *Model) handleSettingsKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		switch msg.String() {
 		case "esc", "v", ",":
 			m.closeSettings()
-		case "enter", "j", "down", "tab":
-			m.settings.page = settingsThemePage
+		case "j", "down":
+			m.settings.menuRow = clamp(m.settings.menuRow+1, 0, menuRows-1)
+		case "k", "up":
+			m.settings.menuRow = clamp(m.settings.menuRow-1, 0, menuRows-1)
+		case "tab":
+			m.settings.menuRow = (m.settings.menuRow + 1) % menuRows
+		case "shift+tab":
+			m.settings.menuRow = (m.settings.menuRow + menuRows - 1) % menuRows
+		case "enter":
+			switch m.settings.menuRow {
+			case menuRowTheme:
+				m.settings.page = settingsThemePage
+			case menuRowEnvFile:
+				m.toggleEnvFile()
+			}
 		}
 		return nil, true
 	}
