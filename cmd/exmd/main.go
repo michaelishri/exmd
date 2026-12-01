@@ -28,7 +28,7 @@ var version = "0.11.0"
 const usage = `exmd — executable Markdown (runbooks)
 
 Usage:
-  exmd DOC [--resume] [--set K=V] [--theme NAME] [--no-session]
+  exmd DOC [--resume] [--set K=V] [--theme NAME] [--no-session] [--env-file PATH | --no-env-file]
                                     open a runbook in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, , settings);
                                     --resume restores the last saved session for DOC; --no-session saves nothing
   exmd --resume --list               list saved sessions
@@ -58,6 +58,14 @@ state model changes (SPEC.md §9). Sessions can hold secrets from globals and
 output: --no-session (or save_sessions: false in the config) turns saving off.
 Edited executable blocks start fresh and later outputs are marked stale. Press r
 in the TUI to reload an edited document.
+
+Blocks inherit your environment plus the variables in ./.env (the directory you
+run exmd from). A variable already set in your environment wins over the file,
+and a global declared by the document wins over both (SPEC.md §4.2). PATH,
+LD_*, DYLD_*, BASH_ENV and other names that change how programs start are
+ignored when they come from a file. --env-file PATH reads that file instead
+(it must exist); --no-env-file, or load_env_file: false in the config, turns
+loading off.
 
 Exit codes: 0 success · 1 execution failed · 2 spec/usage error (SPEC.md §6.2)`
 
@@ -252,7 +260,7 @@ func run(args []string) int {
 func isViewerFlag(arg string) bool {
 	name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 	switch name {
-	case "set", "theme", "no-session":
+	case "set", "theme", "no-session", "env-file", "no-env-file":
 		return true
 	}
 	return false

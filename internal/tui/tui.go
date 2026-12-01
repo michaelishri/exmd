@@ -70,6 +70,10 @@ type Model struct {
 	styles    styles               // derived from theme
 	profile   colorprofile.Profile // what the terminal can display
 
+	// hostEnv is the host environment blocks run with (SPEC.md §4.2); nil
+	// means the process environment.
+	hostEnv []string
+
 	// blockSel is the executable block highlighted in the text area
 	// (index into the document's blocks); -1 when block selection is off.
 	blockSel int
@@ -243,9 +247,27 @@ func (m Model) WithoutSessionSaving() Model {
 	return m
 }
 
+// WithHostEnv returns the model with the environment its blocks inherit.
+// The launcher passes the process environment with a .env file merged under
+// it; nil keeps the plain process environment.
+func (m Model) WithHostEnv(env []string) Model {
+	m.hostEnv = env
+	return m
+}
+
 // WithNotice returns the model with a message shown in the footer until the
 // first key press.
 func (m Model) WithNotice(text string) Model {
+	m.flash = text
+	return m
+}
+
+// AddNotice is WithNotice that keeps any message already showing, joining
+// the two with a dash.
+func (m Model) AddNotice(text string) Model {
+	if m.flash != "" {
+		text = m.flash + " — " + text
+	}
 	m.flash = text
 	return m
 }
