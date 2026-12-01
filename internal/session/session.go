@@ -65,7 +65,7 @@ type BlockSnapshot struct {
 
 // RunSnapshot is one completed execution, recorded in execution order. After
 // holds the §4 state observed immediately after that run, so a modified
-// document can roll back to the last still-valid checkpoint.
+// document can tell which outputs came after a changed block.
 type RunSnapshot struct {
 	Key   string            `yaml:"key"`
 	After exec.SessionState `yaml:"after"`

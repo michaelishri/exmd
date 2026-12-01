@@ -48,8 +48,8 @@ func InitialState(d *doc.Document, overrides map[string]string) (exec.SessionSta
 }
 
 // Plan matches a snapshot against a possibly edited document. It returns the
-// state to restore and per-block presentation, marking outputs whose runs came
-// after the first invalid block as stale.
+// state to restore and per-block presentation. Variables are restored as saved;
+// outputs whose runs came after the first invalid block are marked stale.
 func (s *Snapshot) Plan(d *doc.Document, overrides map[string]string) (*RestorePlan, error) {
 	if err := s.Validate(d, overrides); err != nil {
 		return nil, err
@@ -80,14 +80,11 @@ func (s *Snapshot) Plan(d *doc.Document, overrides map[string]string) (*RestoreP
 	if err != nil {
 		return nil, err
 	}
-	state := base
-	switch {
-	case cut == -1 && len(s.Runs) > 0:
-		state = cloneState(s.Runs[len(s.Runs)-1].After)
-	case cut > 0:
-		state = cloneState(s.Runs[cut-1].After)
-	}
-	state = filterState(d, state)
+	// Variables are kept as they were when the snapshot was written. Editing
+	// a block never undoes what earlier runs already did, so only names the
+	// document no longer declares are dropped, and newly declared names start
+	// from their initial value.
+	state := addNewGlobals(base, filterState(d, s.State()))
 
 	validRunKeys := make(map[string]bool)
 	for i, run := range s.Runs {
@@ -204,6 +201,34 @@ func cloneState(st exec.SessionState) exec.SessionState {
 		Absent:  append([]string(nil), st.Absent...),
 		Next:    st.Next,
 	}
+}
+
+// addNewGlobals gives names the saved state has never seen (declared after
+// the snapshot was written) their initial value.
+func addNewGlobals(base, saved exec.SessionState) exec.SessionState {
+	out := cloneState(saved)
+	if out.Globals == nil {
+		out.Globals = map[string]string{}
+	}
+	known := make(map[string]bool, len(out.Globals)+len(out.Absent))
+	for name := range out.Globals {
+		known[name] = true
+	}
+	for _, name := range out.Absent {
+		known[name] = true
+	}
+	for name, value := range base.Globals {
+		if !known[name] {
+			out.Globals[name] = value
+		}
+	}
+	for _, name := range base.Absent {
+		if !known[name] {
+			out.Absent = append(out.Absent, name)
+		}
+	}
+	sort.Strings(out.Absent)
+	return out
 }
 
 func filterState(d *doc.Document, st exec.SessionState) exec.SessionState {
