@@ -99,6 +99,10 @@ The choice is saved to `$XDG_CONFIG_HOME/exmd/config.yaml` (or
 `~/.config/exmd/config.yaml`) as `theme: NAME`. An explicit `--theme` flag
 always overrides the saved value.
 
+The second row, **Load .env file**, turns [`.env` loading](#environment-files)
+on or off; **Enter** flips it and saves it as `load_env_file: true|false`. The
+change applies the next time exmd starts.
+
 In the TUI, highlight a heading in the outline and press **`\``** to select the
 code blocks in its section; **Enter** runs the highlighted block *in place*, with
 its output streaming into the document beneath it. Arrows walk between blocks,
@@ -130,6 +134,47 @@ the text pane to select any on-screen text; releasing copies the selection to
 the clipboard as plain text. When the focused block's output contains `http://`
 or `https://` links, **`u`** copies a URL — pressing it again cycles through
 the URLs in that output.
+
+### Environment files
+
+Blocks inherit your environment plus the variables in a `.env` file in the
+directory you run `exmd` from (not the document's directory):
+
+```sh
+# .env
+API_KEY=abc123
+REGION="eu-west-1"   # quotes and trailing comments work
+export DEBUG=1
+```
+
+```bash exec
+curl -H "Authorization: $API_KEY" "https://example.com/$REGION"
+```
+
+- **Your environment wins.** A variable already set in your shell keeps its
+  value, so `REGION=us-east-1 exmd DOC` overrides the file.
+- **The document wins over both.** A declared global shadows a `.env` variable of
+  the same name, and a bare global masks it (SPEC.md §2.2).
+- **Syntax:** `NAME=value`, an optional `export` prefix, `#` comments, and
+  single (literal) or double (`\n \t \" \\` escapes) quotes. Values are single
+  line and never expanded (`$HOME` stays `$HOME`). A malformed line stops exmd
+  before anything runs and names the file and line, never the value.
+- **Safe names only.** `PATH`, `IFS`, `BASH_ENV`, `ENV`, `PYTHONPATH`,
+  `PYTHONSTARTUP`, `PYTHONHOME`, `LD_*`, `DYLD_*` and a few others change how
+  programs start, so a file in the working directory cannot set them; exmd
+  ignores them and says so.
+- **Opt out or point elsewhere.** `--no-env-file` skips loading;
+  `--env-file PATH` reads that file instead (it must exist). Set
+  `load_env_file: false` in `config.yaml`, or use the settings panel, to turn the
+  default off; `--env-file` still works then. The two flags cannot be combined.
+- **Only the viewer loads it.** `check`, `list`, `globals` and `print` never read
+  the file. A missing `./.env` is fine and silent.
+
+The footer reports `loaded N variable(s) from .env` when the viewer opens. These
+are host environment, not globals: blocks can read them, but they are never
+saved with a session, and a resumed session reads the file again as it is now.
+A `.env` file often holds secrets, so keep it out of version control. A block
+that prints a variable still puts its value in the block's saved output.
 
 ### Sessions
 
