@@ -43,7 +43,7 @@ func TestBlockKeysIgnoreProseButTrackCode(t *testing.T) {
 	}
 }
 
-func TestPlanRollsBackAtChangedBlock(t *testing.T) {
+func TestPlanKeepsGlobalsAtChangedBlock(t *testing.T) {
 	path := writeDoc(t, threeBlockSource)
 	d := load(t, path)
 	s, err := New(d, nil)
@@ -80,14 +80,10 @@ func TestPlanRollsBackAtChangedBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := plan.State.Globals["A"]; got != "one" {
-		t.Fatalf("globals rolled back too far: A=%q", got)
-	}
-	if _, ok := plan.State.Globals["B"]; ok {
-		t.Fatal("globals from the changed block survived")
-	}
-	if _, ok := plan.State.Globals["C"]; ok {
-		t.Fatal("globals from blocks after the change survived")
+	for name, want := range state2.Globals {
+		if got := plan.State.Globals[name]; got != want {
+			t.Fatalf("global %s = %q, want %q: editing a block must not undo earlier exports", name, got, want)
+		}
 	}
 
 	first := plan.Blocks[0]
@@ -157,5 +153,36 @@ func TestBlockKeysIgnoreCalledFiles(t *testing.T) {
 	}
 	if after := BlockKeys(d); !reflect.DeepEqual(before, after) {
 		t.Fatalf("script edit changed block keys: %v -> %v", before, after)
+	}
+}
+
+func TestPlanDropsUndeclaredAndAddsNewGlobals(t *testing.T) {
+	path := writeDoc(t, threeBlockSource)
+	d := load(t, path)
+	s, err := New(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Keys = BlockKeys(d)
+	s.Globals = map[string]string{"A": "one", "GONE": "x"}
+	s.Absent = []string{"B", "C"}
+	s.Next = 1
+
+	edited := strings.Replace(threeBlockSource, "globals: {A, B, C}", "globals: {A, B, C, NEWBIE: fresh}", 1)
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := s.Plan(load(t, path), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.State.Globals["A"] != "one" {
+		t.Fatalf("A lost: %v", plan.State.Globals)
+	}
+	if _, ok := plan.State.Globals["GONE"]; ok {
+		t.Fatal("a name the document no longer declares survived")
+	}
+	if plan.State.Globals["NEWBIE"] != "fresh" {
+		t.Fatalf("a newly declared global did not get its initial value: %v", plan.State.Globals)
 	}
 }

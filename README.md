@@ -152,8 +152,9 @@ re-run.
 **Editing a document is supported.** Executable blocks are identified by
 content, not by line number. Prose changes restore everything; unchanged blocks
 keep their output; a changed or new block starts fresh; and outputs produced
-after a changed block are kept but marked **stale**. Saved globals roll back to
-the last still-valid checkpoint. Press **`r`** in the TUI to reload an edited
+after a changed block are kept but marked **stale**. Saved globals are kept as
+they were, even when a block that set them is edited; only names the document
+no longer declares are dropped. Press **`r`** in the TUI to reload an edited
 document without restarting, or relaunch with `--resume`.
 
 Snapshots live in `$XDG_CONFIG_HOME/exmd/sessions/` (or

@@ -38,6 +38,8 @@ func (m *Model) reloadDocument() {
 		heading = m.outline.entries[m.outline.sel].label
 	}
 
+	oldSel, oldOffset := m.blockSel, m.content.YOffset()
+
 	m.captureSnapshot()
 	if m.snap == nil {
 		m.flash = "reload failed: no session to replay"
@@ -59,9 +61,21 @@ func (m *Model) reloadDocument() {
 	// no restored entry and must start completely fresh.
 	m.inline = map[int]*inlineState{}
 	interrupted := m.adoptPlan(plan)
+	// An edited block has a new identity, so the plan cannot find it; the
+	// cursor stays at the same position instead of vanishing.
+	if plan.BlockSel < 0 && oldSel >= 0 && len(res.Doc.Blocks) > 0 {
+		m.blockSel = min(oldSel, len(res.Doc.Blocks)-1)
+		m.snap.BlockSel = m.blockSel
+		m.snap.BlockSelKey = m.blockKeys[m.blockSel]
+	}
 
 	m.relayout()
-	if heading != "" {
+	if m.blockSel >= 0 {
+		// Block mode: the text stays where it was, only moving as far as
+		// needed to keep the selected block in view.
+		m.content.SetYOffset(clamp(oldOffset, 0, m.maxScroll()))
+		m.revealBlock()
+	} else if heading != "" {
 		for i, entry := range m.outline.entries {
 			if entry.label == heading {
 				m.outline.sel = i
