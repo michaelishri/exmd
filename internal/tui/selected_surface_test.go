@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -75,22 +77,76 @@ func TestSelectedBlockCodeUsesSelectedSurface(t *testing.T) {
 	}
 }
 
-// TestOutputBoxKeepsNormalSurface: the selected block's output box is not
-// tinted, whether the output is complete or cut short by tail=N.
-func TestOutputBoxKeepsNormalSurface(t *testing.T) {
+// boxRows returns a block's output box rows in the content lines.
+func boxRows(m Model, index int) []string {
+	start := m.displayLine(m.out.Blocks[index].End-1) + 1
+	return m.rawContentLines()[start : start+len(m.inline[index].box)]
+}
+
+// TestOutputBoxFollowsSelection: the selected block's output box is on the
+// selected shade, every other block's box keeps the normal one, and the
+// shade moves with the cursor — also for output cut short by tail=N.
+func TestOutputBoxFollowsSelection(t *testing.T) {
 	defer useProfile(colorprofile.TrueColor)()
 	m := selectFirstBlock(t)
 	m = runSelectedBlock(t, m)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = runSelectedBlock(t, m)
 	th := m.theme
-	box := m.inline[0].box
-	if len(box) == 0 {
-		t.Fatal("setup: no output box")
+
+	check := func(selected int) {
+		t.Helper()
+		for i := 0; i < 2; i++ {
+			rows := boxRows(m, i)
+			if len(rows) == 0 {
+				t.Fatalf("setup: block %d has no output box", i)
+			}
+			for _, row := range rows {
+				if row == "" {
+					continue // a spacer row carries no shade
+				}
+				onSel, onNormal := bgOf(row, th.ExecSelected()), bgOf(row, th.ExecPanel)
+				if i == selected && (!onSel || onNormal) {
+					t.Fatalf("selected block's output row is not on the selected shade: %q", row)
+				}
+				if i != selected && (onSel || !onNormal) {
+					t.Fatalf("block %d's output row should keep the normal shade: %q", i, row)
+				}
+			}
+		}
 	}
-	lines := m.rawContentLines()
-	start := m.displayLine(m.out.Blocks[0].End)
-	for _, row := range lines[start : start+len(box)] {
+	check(1)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyUp})
+	check(0)
+
+	// The cached box itself is never modified by the swap.
+	for _, row := range m.inline[1].box {
 		if bgOf(row, th.ExecSelected()) {
-			t.Fatalf("output row is on the selected shade: %q", row)
+			t.Fatal("the cached output box was tinted in place")
+		}
+	}
+}
+
+// TestTailedOutputIsTinted: a box cut short by tail=N is tinted too,
+// including its "earlier lines" row.
+func TestTailedOutputIsTinted(t *testing.T) {
+	defer useProfile(colorprofile.TrueColor)()
+	p := filepath.Join(t.TempDir(), "tail.md")
+	src := "---\ntype: runbook\n---\n\n```bash exec tail=2\nseq 1 10\n```\n"
+	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := newViewerFromDoc(t, 120, 40, p, nil)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m = pressKey(m, runeKey('`'))
+	m = runSelectedBlock(t, m)
+	rows := boxRows(m, 0)
+	if !strings.Contains(strings.Join(rows, "\n"), "earlier") {
+		t.Fatal("setup: the tail row is missing")
+	}
+	for _, row := range rows {
+		if row != "" && !bgOf(row, m.theme.ExecSelected()) {
+			t.Fatalf("row not on the selected shade: %q", row)
 		}
 	}
 }

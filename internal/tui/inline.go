@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/michaelishri/exmd/internal/exec"
+	"github.com/michaelishri/exmd/internal/theme"
 )
 
 // eventChanBuffer is sized so that a synchronous test driver cannot
@@ -426,7 +427,11 @@ func (m Model) inlineInsertions() [][]string {
 		if st == nil || len(st.box) == 0 || !m.validBlock(index) {
 			continue
 		}
-		items = append(items, insertion{at: m.out.Blocks[index].End - 1, lines: st.box})
+		box := st.box
+		if index == m.blockSel {
+			box = m.tintSelected(box)
+		}
+		items = append(items, insertion{at: m.out.Blocks[index].End - 1, lines: box})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].at < items[j].at })
 
@@ -435,4 +440,32 @@ func (m Model) inlineInsertions() [][]string {
 		inserts[it.at] = it.lines
 	}
 	return inserts
+}
+
+// tintSelected moves an output box from the normal executable shade to the
+// selected one, so the selected block reads as one piece with its output.
+// The box is cached per block, so the swap happens on a copy.
+func (m Model) tintSelected(box []string) []string {
+	if !m.colorEnabled() {
+		return box
+	}
+	from, to := bgParams(m.theme.ExecPanel), bgParams(m.theme.ExecSelected())
+	if from == "" || to == "" || from == to {
+		return box
+	}
+	out := make([]string, len(box))
+	for i, line := range box {
+		out[i] = strings.ReplaceAll(line, from, to)
+	}
+	return out
+}
+
+// bgParams is the SGR parameter text for a true-color background, as
+// lipgloss writes it.
+func bgParams(c theme.Color) string {
+	r, g, b, a := lipgloss.Color(string(c)).RGBA()
+	if a == 0 {
+		return ""
+	}
+	return fmt.Sprintf("48;2;%d;%d;%d", r>>8, g>>8, b>>8)
 }
