@@ -169,7 +169,7 @@ func TestHeadingFollowedByBlank(t *testing.T) {
 func TestExecBlocksShadedApartFromDisplayFences(t *testing.T) {
 	// Executable blocks carry a soft raised shade; display-only fences
 	// keep the neutral panel shade; inline code in prose is unchanged.
-	dark, exec := styleFor(theme.Dark), execStyleFor(theme.Dark)
+	dark, exec := styleFor(theme.Dark), execStyleFor(theme.Dark, theme.Dark.ExecPanel)
 	if dark.CodeBlock.StylePrimitive.BackgroundColor == nil ||
 		exec.CodeBlock.StylePrimitive.BackgroundColor == nil {
 		t.Fatal("code-block backgrounds unset")

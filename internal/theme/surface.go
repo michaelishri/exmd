@@ -89,9 +89,11 @@ func AdjustForSurface(c, surface Color, min float64) Color {
 }
 
 // AdjustSyntax returns a theme's syntax palette tuned for its executable
-// surface, where code text actually sits.
+// surface, where code text actually sits. It is tuned for the selected shade,
+// which is the harder of the two to read on, so the same colors work whether
+// or not the block holds the cursor.
 func AdjustSyntax(th Theme) Syntax {
-	surface := th.ExecPanel
+	surface := th.ExecSelected()
 	return Syntax{
 		Comment:     AdjustForSurface(th.Syntax.Comment, surface, 4.5),
 		Keyword:     AdjustForSurface(th.Syntax.Keyword, surface, 4.5),

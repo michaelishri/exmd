@@ -25,12 +25,12 @@ func TestStyleUsesOnlyThemeColors(t *testing.T) {
 			}
 			allowed := map[string]bool{}
 			adj := func(c theme.Color) theme.Color {
-				return theme.AdjustForSurface(c, th.ExecPanel, 4.5)
+				return theme.AdjustForSurface(c, th.ExecSelected(), 4.5)
 			}
 			syntax := theme.AdjustSyntax(th)
 			for _, c := range []theme.Color{
 				th.Text, th.TextMuted, th.Bright, th.Soft, th.Accent, th.Rule,
-				th.CodePanel, th.ExecPanel, th.Success, th.Error, th.Warning,
+				th.CodePanel, th.ExecPanel, th.ExecSelected(), th.Success, th.Error, th.Warning,
 				adj(th.Text), adj(th.TextMuted), adj(th.Bright), adj(th.Soft),
 				adj(th.Accent), adj(th.Success), adj(th.Error), adj(th.Warning),
 				syntax.Comment, syntax.Keyword, syntax.String, syntax.Function,
@@ -105,7 +105,7 @@ func TestThemeSyntaxIsUsed(t *testing.T) {
 		t.Fatalf("chroma function = %q, want %q", got, syntax.Function)
 	}
 
-	want := theme.AdjustForSurface(theme.Dark.Accent, theme.Dark.ExecPanel, 4.5)
+	want := theme.AdjustForSurface(theme.Dark.Accent, theme.Dark.ExecSelected(), 4.5)
 	darkStyle := styleFor(theme.Dark)
 	darkRegistered := chromastyles.Get(darkStyle.CodeBlock.Theme)
 	if got := darkRegistered.Get(chroma.Keyword).Colour.String(); got != string(want) {

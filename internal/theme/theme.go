@@ -60,19 +60,15 @@ type Theme struct {
 
 	// Running marks an in-flight execution in the gutter (orange).
 	Running Color
-
-	// The bright state variants mark the block that currently holds the
-	// cursor. They are derived from the state colors, never hard-coded at
-	// the point of use.
-	SuccessBright Color
-	ErrorBright   Color
-	RunningBright Color
-
-	// Cursor marks the executable block that holds the cursor in the rail.
-	// It is a blue that stands apart from the state colors, so the selected
-	// block is obvious among running, finished and failed ones.
-	Cursor Color
 }
+
+// selectedLift is how far the executable surface moves toward white (dark
+// themes) or black (light themes) under the selected block.
+const selectedLift = 0.14
+
+// ExecSelected is the code surface of the block that holds the cursor: lighter
+// than ExecPanel on dark themes, darker on light ones.
+func (t Theme) ExecSelected() Color { return Lift(t.ExecPanel, selectedLift) }
 
 // Dark is the default theme. Every color the application emits comes from
 // one of these tokens — including the canvas and the content renderer's
@@ -97,10 +93,6 @@ var Dark = Theme{
 	Error:             "#f05b5b",
 	Warning:           "#e2b93d",
 	Running:           "#ff9e64",
-	SuccessBright:     "#a5e8a8",
-	ErrorBright:       "#ff9b9b",
-	RunningBright:     "#ffc9a3",
-	Cursor:            "#4d9fff",
 }
 
 // Notty is the fallback for terminals without color support: every token is
