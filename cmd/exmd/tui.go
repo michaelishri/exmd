@@ -19,9 +19,15 @@ import (
 // cmdTUI opens a document in the viewer. Execution lives here; headless
 // verbs never run blocks (SPEC.md §6: the interface is the tool's choice).
 // Launch-time overrides arrive as --set KEY=VALUE in any position; --theme
-// selects the palette; --no-session turns session saving off.
+// selects the palette; --no-session turns session saving off; --env-file and
+// --no-env-file choose which .env file, if any, the blocks inherit.
 func cmdTUI(args []string) int {
 	args, noSession := extractBool(args, "--no-session")
+	args, envOpts, err := parseEnvFileFlags(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
+		return 2
+	}
 	themeName, args, err := parseTheme(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
@@ -37,7 +43,7 @@ func cmdTUI(args []string) int {
 		return 2
 	}
 	if len(positional) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: exmd DOC [--set KEY=VALUE]... [--theme NAME] [--no-session]")
+		fmt.Fprintln(os.Stderr, "usage: exmd DOC [--set KEY=VALUE]... [--theme NAME] [--no-session] [--env-file PATH | --no-env-file]")
 		return 2
 	}
 
@@ -48,7 +54,11 @@ func cmdTUI(args []string) int {
 	if res == nil {
 		return code
 	}
-	return launchTUI(res, sets.toMap(), nil, !noSession)
+	he, code := loadHostEnv(envOpts)
+	if code != 0 {
+		return code
+	}
+	return launchTUI(res, sets.toMap(), nil, !noSession, he)
 }
 
 // applyInvocationTheme resolves the theme once per invocation and points the
@@ -85,8 +95,8 @@ func loadForViewer(path string) (*doc.Result, int) {
 // launchTUI is shared by fresh opens and resumes. A non-nil snapshot restores
 // the saved viewer state; the underlying exec.Session is always created fresh.
 // saveSessions is false for --no-session; the save_sessions preference can
-// also turn saving off.
-func launchTUI(res *doc.Result, overrides map[string]string, snap *session.Snapshot, saveSessions bool) int {
+// also turn saving off. he is the environment the blocks inherit.
+func launchTUI(res *doc.Result, overrides map[string]string, snap *session.Snapshot, saveSessions bool, he hostEnv) int {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		fmt.Fprintf(os.Stderr, "exmd: the TUI needs an interactive terminal; try `exmd check %s`\n", termsafe.Visible(res.Doc.Path))
 		return 2
@@ -108,6 +118,10 @@ func launchTUI(res *doc.Result, overrides map[string]string, snap *session.Snaps
 	}
 	if !saveSessions {
 		model = model.WithoutSessionSaving()
+	}
+	model = model.WithHostEnv(he.env)
+	if he.notice != "" {
+		model = model.AddNotice(he.notice)
 	}
 	final, err := tea.NewProgram(model).Run()
 	if err != nil {

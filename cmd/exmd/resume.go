@@ -10,7 +10,7 @@ import (
 	"github.com/michaelishri/exmd/internal/termsafe"
 )
 
-const resumeUsage = `exmd DOC --resume [--set KEY=VALUE]... [--theme NAME] [--no-session]
+const resumeUsage = `exmd DOC --resume [--set KEY=VALUE]... [--theme NAME] [--no-session] [--env-file PATH | --no-env-file]
                      reopen the last saved session for DOC (--resume may precede DOC)
 exmd --resume --list list saved sessions
 exmd --resume --prune
@@ -73,6 +73,11 @@ func cmdResume(args []string) int {
 	args, doList := extractBool(args, "--list")
 	args, doPrune := extractBool(args, "--prune")
 	args, noSession := extractBool(args, "--no-session")
+	args, envOpts, err := parseEnvFileFlags(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
+		return 2
+	}
 	themeName, args, err := parseTheme(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
@@ -134,7 +139,11 @@ func cmdResume(args []string) int {
 		fmt.Fprintf(os.Stderr, "exmd: cannot resume %s: %v\n", path, err)
 		return 2
 	}
-	return launchTUI(res, sets.toMap(), snap, !noSession)
+	he, code := loadHostEnv(envOpts)
+	if code != 0 {
+		return code
+	}
+	return launchTUI(res, sets.toMap(), snap, !noSession, he)
 }
 
 // listSessions prints the saved sessions. Files that cannot be read are

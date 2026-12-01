@@ -576,3 +576,11 @@ Named here so v1 runners can reject them loudly rather than misinterpret them:
   code path used by `check`, `list`, `globals`, `print`, and the TUI.
 - **Process management:** each block runs in its own process group for clean Ctrl-C
   teardown; stdin is `/dev/null`; the environment is composed per §4.2.
+- **`.env` files:** §4.2 defines `host_env` as the runner's own environment and does
+  not say where that comes from, so a runner may build it from more than the process
+  environment. The reference tool merges `./.env` (the working directory, not docdir)
+  *under* the process environment: a variable the process already has keeps its value.
+  Declared globals still mask both (§2.2), and names that change how programs start
+  (`PATH`, `LD_*`, `DYLD_*`, `BASH_ENV`, `PYTHONPATH`, and similar) are ignored from
+  the file. The result is still a snapshot taken at startup, and `.env` values are
+  host environment, never globals, so they are not harvested or saved with a session.

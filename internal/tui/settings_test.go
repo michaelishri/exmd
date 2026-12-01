@@ -221,3 +221,257 @@ func TestSettingsCommitKeepsOtherPreferences(t *testing.T) {
 		t.Fatalf("config after commit = %+v, want theme %q with sessions off", c, want)
 	}
 }
+
+// settingsConfig points the config at a fresh directory and returns a function
+// that reads the saved preferences back.
+func settingsConfig(t *testing.T, initial *config.Config) func() config.Config {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if initial != nil {
+		if err := config.Save(*initial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return func() config.Config {
+		t.Helper()
+		c, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+}
+
+func openSettings(t *testing.T) Model {
+	t.Helper()
+	return pressKey(newViewer(t, 120, 40), runeKey(','))
+}
+
+func TestSettingsMenuListsEnvFileSecondAfterTheme(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	settingsConfig(t, nil)
+	m := openSettings(t)
+
+	view := ansi.Strip(m.View().Content)
+	themeAt, envAt := strings.Index(view, "Theme"), strings.Index(view, "Load .env file: on")
+	if themeAt < 0 || envAt < 0 {
+		t.Fatalf("menu is missing a row:\n%s", view)
+	}
+	if themeAt > envAt {
+		t.Fatal("the .env toggle must come after Theme")
+	}
+	if m.settings.menuRow != menuRowTheme {
+		t.Fatalf("menu starts on row %d, want Theme", m.settings.menuRow)
+	}
+	if strings.Count(view, "Load .env file") != 1 {
+		t.Fatal("the toggle must appear once")
+	}
+}
+
+func TestSettingsMenuNavigation(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	settingsConfig(t, nil)
+	m := openSettings(t)
+
+	for _, tc := range []struct {
+		name string
+		key  tea.KeyMsg
+		want int
+	}{
+		{"up at top stays", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowTheme},
+		{"k at top stays", runeKey('k'), menuRowTheme},
+		{"down moves", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowEnvFile},
+		{"down at bottom stays", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowEnvFile},
+		{"j at bottom stays", runeKey('j'), menuRowEnvFile},
+		{"up moves back", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowTheme},
+		{"j moves down", runeKey('j'), menuRowEnvFile},
+		{"k moves up", runeKey('k'), menuRowTheme},
+		{"tab moves down", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowEnvFile},
+		{"tab wraps", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowTheme},
+		{"shift+tab wraps", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowEnvFile},
+		{"shift+tab moves up", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowTheme},
+	} {
+		m = pressKey(m, tc.key)
+		if m.settings.menuRow != tc.want {
+			t.Fatalf("%s: row = %d, want %d", tc.name, m.settings.menuRow, tc.want)
+		}
+		if m.settings.page != settingsMenu {
+			t.Fatalf("%s: left the menu page", tc.name)
+		}
+	}
+}
+
+func TestSettingsMenuRowIsHighlighted(t *testing.T) {
+	defer useProfile(colorprofile.TrueColor)()
+	defer SetTheme(theme.Dark)
+	settingsConfig(t, nil)
+	m := openSettings(t)
+	primary := trueColorSeq(theme.Dark.Primary, true)
+
+	rowWith := func(m Model, text string) string {
+		for _, line := range strings.Split(m.View().Content, "\n") {
+			if strings.Contains(ansi.Strip(line), text) {
+				return line
+			}
+		}
+		t.Fatalf("no row contains %q", text)
+		return ""
+	}
+	if !strings.Contains(rowWith(m, "Theme"), primary) || strings.Contains(rowWith(m, "Load .env file"), primary) {
+		t.Fatal("Theme should be the highlighted row at first")
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if strings.Contains(rowWith(m, "Theme"), primary) || !strings.Contains(rowWith(m, "Load .env file"), primary) {
+		t.Fatal("the highlight did not move to the .env row")
+	}
+}
+
+func TestSettingsEnterOnThemeStillOpensThemePage(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	settingsConfig(t, nil)
+	m := pressKey(openSettings(t), tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.settings.page != settingsThemePage {
+		t.Fatalf("page = %v, want the theme list", m.settings.page)
+	}
+}
+
+func TestSettingsToggleSavesAndStaysOnMenu(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	read := settingsConfig(t, nil)
+	m := openSettings(t)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.settings.page != settingsMenu || !m.settings.open {
+		t.Fatal("toggling must keep the menu open")
+	}
+	if read().EnvFileEnabled() {
+		t.Fatal("load_env_file was not saved as off")
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "Load .env file: off") {
+		t.Fatal("the row does not show off")
+	}
+	if !strings.Contains(m.flash, "off") || !strings.Contains(m.flash, "next time") {
+		t.Fatalf("flash = %q, want the new state and when it applies", m.flash)
+	}
+
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !read().EnvFileEnabled() || !strings.Contains(ansi.Strip(m.View().Content), "Load .env file: on") {
+		t.Fatal("a second toggle did not turn it back on")
+	}
+	if c := read(); c.LoadEnvFile == nil || !*c.LoadEnvFile {
+		t.Fatalf("the saved value should be an explicit true: %+v", c)
+	}
+}
+
+func TestSettingsToggleReflectsSavedPreferenceOnOpen(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	off := false
+	settingsConfig(t, &config.Config{LoadEnvFile: &off})
+	m := openSettings(t)
+	if !strings.Contains(ansi.Strip(m.View().Content), "Load .env file: off") {
+		t.Fatal("the panel ignores the saved preference")
+	}
+}
+
+func TestSettingsToggleKeepsOtherPreferences(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	off := false
+	read := settingsConfig(t, &config.Config{Theme: "nord", SaveSessions: &off})
+	m := openSettings(t)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	c := read()
+	if c.Theme != "nord" || c.SessionsEnabled() || c.EnvFileEnabled() {
+		t.Fatalf("config after toggle = %+v; want nord, sessions off, .env off", c)
+	}
+}
+
+// TestThemeCommitKeepsEnvFilePreference is the other direction: saving a
+// theme must not erase the new key.
+func TestThemeCommitKeepsEnvFilePreference(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	off := false
+	read := settingsConfig(t, &config.Config{LoadEnvFile: &off})
+	m := openSettings(t)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if read().EnvFileEnabled() {
+		t.Fatal("saving a theme turned .env loading back on")
+	}
+}
+
+func TestSettingsToggleSaveFailure(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	old := saveConfig
+	defer func() { saveConfig = old }()
+	saveConfig = func(config.Config) error { return errors.New("disk full") }
+	settingsConfig(t, nil)
+
+	m := openSettings(t)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !strings.Contains(m.flash, "not saved") || !strings.Contains(m.flash, "disk full") {
+		t.Fatalf("flash = %q, want a save warning", m.flash)
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "Load .env file: off") {
+		t.Fatal("the row should still show the choice made in this panel")
+	}
+}
+
+func TestSettingsEscKeepsToggledPreference(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	read := settingsConfig(t, nil)
+	m := openSettings(t)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.settings.open {
+		t.Fatal("esc did not close settings")
+	}
+	if read().EnvFileEnabled() {
+		t.Fatal("esc reverted a saved preference")
+	}
+}
+
+// TestSettingsToggleDoesNotChangeRunningEnvironment: the host environment is
+// fixed at startup, so flipping the preference must not touch it.
+func TestSettingsToggleDoesNotChangeRunningEnvironment(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	settingsConfig(t, nil)
+	m := newViewer(t, 120, 40).WithHostEnv([]string{"A=1"})
+	m = pressKey(m, runeKey(','))
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(m.hostEnv) != 1 || m.hostEnv[0] != "A=1" {
+		t.Fatalf("hostEnv = %v, want it untouched", m.hostEnv)
+	}
+}
+
+func TestSettingsMenuFooterHints(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	settingsConfig(t, nil)
+	m := openSettings(t)
+
+	if got := m.settingsFooterText(); got != "↑↓ move · enter open · esc close" {
+		t.Fatalf("Theme row hints = %q", got)
+	}
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if got := m.settingsFooterText(); got != "↑↓ move · enter toggle · esc close" {
+		t.Fatalf(".env row hints = %q", got)
+	}
+	if m.keyHints() != m.settingsFooterText() {
+		t.Fatal("the footer and key hints disagree")
+	}
+	view := ansi.Strip(m.View().Content)
+	if n := strings.Count(view, "enter toggle"); n != 1 {
+		t.Fatalf("toggle hints appear %d times, want 1", n)
+	}
+	for _, line := range strings.Split(m.settingsFooterText(), "\n") {
+		if ansi.StringWidth(line)+2 > sidebarCols {
+			t.Fatalf("hint %q does not fit the sidebar", line)
+		}
+	}
+}

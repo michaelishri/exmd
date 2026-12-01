@@ -87,6 +87,53 @@ func TestSessionsEnabled(t *testing.T) {
 	}
 }
 
+func TestEnvFileEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want bool
+	}{
+		{"", true},
+		{"theme: dark\n", true},
+		{"load_env_file: true\n", true},
+		{"load_env_file: false\n", false},
+		{"save_sessions: false\n", true},
+	} {
+		dir := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", dir)
+		path := filepath.Join(dir, "exmd", "config.yaml")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.EnvFileEnabled(); got != tc.want {
+			t.Errorf("%q: EnvFileEnabled = %v, want %v", tc.yaml, got, tc.want)
+		}
+	}
+}
+
+// TestLoadEnvFileRoundTrips: the preference survives a save and does not
+// disturb the other preferences.
+func TestLoadEnvFileRoundTrips(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	off := false
+	if err := Save(Config{Theme: "nord", SaveSessions: &off, LoadEnvFile: &off}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Theme != "nord" || c.SessionsEnabled() || c.EnvFileEnabled() {
+		t.Errorf("round trip lost a value: %+v", c)
+	}
+}
+
 // TestSaveIsAtomic: saving replaces the file in one step and leaves no
 // temporary files behind.
 func TestSaveIsAtomic(t *testing.T) {

@@ -19,6 +19,15 @@ type Config struct {
 	// SaveSessions turns automatic session snapshots off when false. Unset
 	// means on.
 	SaveSessions *bool `yaml:"save_sessions,omitempty"`
+
+	// LoadEnvFile turns loading ./.env into block environments off when
+	// false. Unset means on.
+	LoadEnvFile *bool `yaml:"load_env_file,omitempty"`
+}
+
+// EnvFileEnabled reports whether the runner should load ./.env.
+func (c Config) EnvFileEnabled() bool {
+	return c.LoadEnvFile == nil || *c.LoadEnvFile
 }
 
 // SessionsEnabled reports whether the viewer should save sessions.

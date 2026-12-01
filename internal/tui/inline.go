@@ -198,11 +198,11 @@ func (m *Model) beginInlineRun() tea.Cmd {
 			s   *exec.Session
 			err error
 		)
+		opts := exec.Options{Overrides: m.overrides, HostEnv: m.hostEnv}
 		if m.resuming {
-			s, err = exec.NewSessionFromState(m.doc,
-				exec.Options{Overrides: m.overrides}, m.restoredState)
+			s, err = exec.NewSessionFromState(m.doc, opts, m.restoredState)
 		} else {
-			s, err = exec.NewSession(m.doc, exec.Options{Overrides: m.overrides})
+			s, err = exec.NewSession(m.doc, opts)
 		}
 		if err != nil {
 			st.err, st.active, st.done = err, false, true
