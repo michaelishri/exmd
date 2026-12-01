@@ -56,6 +56,10 @@ type styles struct {
 	// execEdge is the separator under an executable code block: muted
 	// foreground on the exec shade.
 	execEdge lipgloss.Style
+	// execEdgeSelected is the same separator under the selected block. The
+	// selected shade sits closer to the separator's tone, so the line is
+	// brought to 3:1 against it to stay easy to see.
+	execEdgeSelected lipgloss.Style
 }
 
 // SetTheme sets the theme new viewers start with. Call it before New.
@@ -73,6 +77,10 @@ func SetColorProfile(p colorprofile.Profile) {
 }
 
 // newStyles derives every style from th.
+// edgeContrast is the contrast the separator under the selected block keeps
+// against the selected shade (3:1, the level asked of non-text indicators).
+const edgeContrast = 3.0
+
 func newStyles(th theme.Theme) styles {
 	var s styles
 	// Focused sidebar rows sit on the raised shade; the resting strip uses
@@ -141,5 +149,8 @@ func newStyles(th theme.Theme) styles {
 	s.execEdge = lipgloss.NewStyle().
 		Foreground(lipgloss.Color(string(th.Separator))).
 		Background(lipgloss.Color(string(th.ExecPanel)))
+	s.execEdgeSelected = lipgloss.NewStyle().
+		Foreground(lipgloss.Color(string(theme.AdjustForSurface(th.Separator, th.ExecSelected(), edgeContrast)))).
+		Background(lipgloss.Color(string(th.ExecSelected())))
 	return s
 }

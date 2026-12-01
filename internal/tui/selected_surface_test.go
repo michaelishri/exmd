@@ -205,3 +205,36 @@ func TestSelectedShadeInEveryTheme(t *testing.T) {
 		})
 	}
 }
+
+// TestSelectedSeparatorIsVisible: under the selected block the line between
+// code and output keeps 3:1 against the selected shade in every theme, and is
+// drawn in that stronger tone only for the selected block.
+func TestSelectedSeparatorIsVisible(t *testing.T) {
+	defer useProfile(colorprofile.TrueColor)()
+	for _, name := range theme.Names() {
+		th, err := theme.Resolve(name, true)
+		if err != nil || th.Name == theme.Notty.Name {
+			continue
+		}
+		fg := theme.AdjustForSurface(th.Separator, th.ExecSelected(), edgeContrast)
+		if c := theme.Contrast(fg, th.ExecSelected()); c < edgeContrast {
+			t.Errorf("%s: separator %s has contrast %.2f on the selected shade, want ≥ %.1f", name, fg, c, edgeContrast)
+		}
+	}
+
+	m := selectFirstBlock(t)
+	m = runSelectedBlock(t, m)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = runSelectedBlock(t, m)
+	th := m.theme
+	strong := trueColorSeq(theme.AdjustForSurface(th.Separator, th.ExecSelected(), edgeContrast), false)
+	for i, wantStrong := range []bool{false, true} {
+		edge := boxRows(m, i)[0]
+		if got := strings.Contains(edge, strong); got != wantStrong {
+			t.Fatalf("block %d separator strong tone = %v, want %v: %q", i, got, wantStrong, edge)
+		}
+		if wantStrong && !bgOf(edge, th.ExecSelected()) {
+			t.Fatalf("selected separator is not on the selected shade: %q", edge)
+		}
+	}
+}

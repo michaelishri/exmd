@@ -446,7 +446,7 @@ func (m Model) inlineInsertions() [][]string {
 // selected one, so the selected block reads as one piece with its output.
 // The box is cached per block, so the swap happens on a copy.
 func (m Model) tintSelected(box []string) []string {
-	if !m.colorEnabled() {
+	if !m.colorEnabled() || len(box) == 0 {
 		return box
 	}
 	from, to := bgParams(m.theme.ExecPanel), bgParams(m.theme.ExecSelected())
@@ -457,6 +457,8 @@ func (m Model) tintSelected(box []string) []string {
 	for i, line := range box {
 		out[i] = strings.ReplaceAll(line, from, to)
 	}
+	// The separator is the box's first row; it gets its own, stronger tone.
+	out[0] = " " + m.styles.execEdgeSelected.Render(strings.Repeat("─", max(0, m.content.Width()-1)))
 	return out
 }
 
