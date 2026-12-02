@@ -294,6 +294,12 @@ The runner MUST expose each block's execution such that:
   loses that attribution;
 - output is visible as it is produced (live streaming, or a TUI equivalent such as a
   scrolling pane);
+- the runner adds no buffering of its own: output is passed on as soon as the
+  process writes it. An adapter SHOULD turn off its interpreter's own output
+  buffering when that does not alter the environment or the semantics of the source
+  (§5.1.4) — the Python adapter runs `python3 -u`. Programs a block starts decide
+  their own buffering, so their output may still arrive in bursts (blocks run
+  without a TTY, §4.6);
 - block output is presented unaltered. The interface MAY decorate it (panes, headers,
   colors) as long as the attribution above holds.
 
