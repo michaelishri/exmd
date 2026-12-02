@@ -40,9 +40,11 @@ var adapters = map[string]Adapter{
 		Args: func(dir string) []string { return []string{filepath.Join(dir, "harness.sh")} },
 	},
 	"python3": {
-		Bin:  "python3",
-		Ext:  "py",
-		Args: func(dir string) []string { return []string{filepath.Join(dir, "harness.py")} },
+		Bin: "python3",
+		Ext: "py",
+		// -u turns off Python's output buffering so output streams
+		// live instead of arriving when the block exits (§4.8).
+		Args: func(dir string) []string { return []string{"-u", filepath.Join(dir, "harness.py")} },
 	},
 }
 

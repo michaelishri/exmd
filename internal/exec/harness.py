@@ -7,6 +7,9 @@ os.fsencode round-trips names and values losslessly, including
 multi-line values (§4.3). The dump ends with a `__MDEXEC_END=` record; a
 dump without it was cut short and is ignored.
 
+The harness is started with `python3 -u` so the block's output is not held in
+a buffer and streams live (§4.8).
+
 The block runs as if started with `python3 FILE` in the document's directory
 (§5.1.4): sys.argv[0] is its file and sys.path[0] the working directory, so
 modules beside the document import.
