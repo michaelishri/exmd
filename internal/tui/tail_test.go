@@ -11,12 +11,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// tailViewer opens a runbook whose first block prints ten lines with tail=3
+// tailViewer opens a document whose first block prints ten lines with tail=3
 // and whose second prints ten lines with no limit, with the first selected.
 func tailViewer(t *testing.T) Model {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# Tail\n\n" +
+	src := "# Tail\n\n" +
 		"```bash exec tail=3\nfor i in $(seq 1 10); do echo \"line $i\"; done\n```\n\n" +
 		"```bash exec\nfor i in $(seq 1 10); do echo \"row $i\"; done\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {

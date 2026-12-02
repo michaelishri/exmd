@@ -57,8 +57,15 @@ func diagText(res *doc.Result) string {
 	return sb.String()
 }
 
+// flowVars are the variables flow.md manages: the contents of its state file.
+var flowVars = map[string]string{"GREETING": "", "DECLARED_CHECK": "declared default"}
+
+func withVars(vars map[string]string) func(*Options) {
+	return func(o *Options) { o.Vars = vars }
+}
+
 func TestBashExportFlow(t *testing.T) {
-	result, out, _, events := runDoc(t, "flow.md", nil)
+	result, out, _, events := runDoc(t, "flow.md", withVars(flowVars))
 
 	if result.Failed != nil {
 		t.Fatalf("unexpected failure: block %d status %d", result.Failed.Index, result.ExitStatus)
@@ -74,16 +81,20 @@ func TestBashExportFlow(t *testing.T) {
 
 	foundWarning := false
 	for _, w := range result.Warnings {
-		if strings.Contains(w, "exported undeclared variable UNDECLARED") {
+		if strings.Contains(w, "exported UNDECLARED is not in the state file (ignored)") {
 			foundWarning = true
 		}
 	}
 	if !foundWarning {
-		t.Fatalf("missing undeclared-export warning: %v", result.Warnings)
+		t.Fatalf("missing warning for the export outside the state file: %v", result.Warnings)
 	}
-	// UNDECLARED must not have leaked into the globals.
-	if _, leaked := result.Globals["UNDECLARED"]; leaked {
-		t.Fatal("undeclared export leaked into globals")
+	// UNDECLARED must not have leaked into the variables.
+	if _, leaked := result.Vars["UNDECLARED"]; leaked {
+		t.Fatal("an export outside the state file leaked into the variables")
+	}
+	// The unset left GREETING in place, empty: the state file keeps the line.
+	if v, ok := result.Vars["GREETING"]; !ok || v != "" {
+		t.Fatalf("GREETING after unset = %q, present %v; want empty and present", v, ok)
 	}
 
 	// Events: 4 starts, 4 ends with status 0, at least one warning.
@@ -103,7 +114,7 @@ func TestBashExportFlow(t *testing.T) {
 		t.Fatalf("events: %d starts, %d ends", starts, ends)
 	}
 
-	// Output must be attributable to its block (§4.8): chunks are per-write,
+	// Output must be attributable to its block: chunks are per-write,
 	// so concatenate block 2's chunks before matching.
 	var block2 strings.Builder
 	for _, ev := range events {
@@ -117,7 +128,7 @@ func TestBashExportFlow(t *testing.T) {
 }
 
 func TestMultilineHarvest(t *testing.T) {
-	result, out, _, _ := runDoc(t, "multiline.md", nil)
+	result, out, _, _ := runDoc(t, "multiline.md", withVars(map[string]string{"MULTI": ""}))
 	if result.Failed != nil {
 		t.Fatalf("unexpected failure: %v", result.ExitStatus)
 	}
@@ -129,7 +140,10 @@ func TestMultilineHarvest(t *testing.T) {
 
 func TestMasking(t *testing.T) {
 	hostEnv := []string{"FROM_HOST=from-hostenv", "PATH=/usr/bin:/bin"}
-	result, out, _, _ := runDoc(t, "masking.md", func(o *Options) { o.HostEnv = hostEnv })
+	result, out, _, _ := runDoc(t, "masking.md", func(o *Options) {
+		o.HostEnv = hostEnv
+		o.Vars = map[string]string{"FROM_HOST": "from-default"}
+	})
 	if result.Failed != nil {
 		t.Fatalf("unexpected failure: %v", result.ExitStatus)
 	}
@@ -161,7 +175,7 @@ func mustPwd(t *testing.T) string {
 }
 
 func TestFailureStopsAndStillHarvests(t *testing.T) {
-	result, out, _, _ := runDoc(t, "fail.md", nil)
+	result, out, _, _ := runDoc(t, "fail.md", withVars(map[string]string{"BEFORE": ""}))
 
 	if result.Failed == nil {
 		t.Fatal("expected a failing block")
@@ -178,9 +192,9 @@ func TestFailureStopsAndStillHarvests(t *testing.T) {
 	if strings.Contains(out.String(), "never runs") {
 		t.Fatal("blocks ran after the failure")
 	}
-	// Harvest applies even on failure (§4.3, §4.7).
-	if result.Globals["BEFORE"] != "survives" {
-		t.Fatalf("harvest from failing block not applied: %v", result.Globals)
+	// Harvest applies even on failure.
+	if result.Vars["BEFORE"] != "survives" {
+		t.Fatalf("harvest from failing block not applied: %v", result.Vars)
 	}
 }
 
@@ -209,8 +223,7 @@ func TestPythonAliasAndTraceback(t *testing.T) {
 // runpy.run_path keeps its os.environ writes in the block's process, so both
 // are harvested like any other state change.
 func TestCalledScripts(t *testing.T) {
-	src := "---\ntype: runbook\nglobals: {SHVAL, PYVAL: \"pydefault\"}\n---\n\n" +
-		"```bash exec\nsource helper.sh\n```\n\n" +
+	src := "```bash exec\nsource helper.sh\n```\n\n" +
 		"```bash exec\necho \"[$SHVAL] [$PYVAL]\"\n```\n\n" +
 		"```python exec\nimport runpy\nrunpy.run_path(\"helper.py\")\n```\n\n" +
 		"```bash exec\necho \"[$PYVAL]\"\n```\n"
@@ -218,7 +231,7 @@ func TestCalledScripts(t *testing.T) {
 		"helper.sh": "export SHVAL=from-script\n",
 		"helper.py": "import os\nos.environ[\"PYVAL\"] = \"py-changed\"\n",
 	}
-	result, out, errOut := runSource(t, src, files)
+	result, out, errOut := runSourceVars(t, src, files, map[string]string{"SHVAL": "", "PYVAL": "pydefault"})
 	if result.Failed != nil {
 		t.Fatalf("unexpected failure: %v (stderr %q)", result.ExitStatus, errOut)
 	}
@@ -232,7 +245,7 @@ func TestCalledScripts(t *testing.T) {
 // command.
 func TestAtPathBodyRunsAsCode(t *testing.T) {
 	result, _, errOut := runSource(t,
-		"---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n", nil)
+		"```bash exec\n@helper.sh\n```\n", nil)
 	if result.Failed == nil || result.ExitStatus != 127 {
 		t.Fatalf("status = %d, want 127 (command not found)", result.ExitStatus)
 	}
@@ -251,20 +264,9 @@ func TestStdinIsEmpty(t *testing.T) {
 	}
 }
 
-func TestUndeclaredOverrideRefused(t *testing.T) {
-	res, err := doc.Load(filepath.Join("testdata", "flow.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = Run(context.Background(), res.Doc, Options{Overrides: map[string]string{"NOT_DECLARED": "x"}})
-	if err == nil || !strings.Contains(err.Error(), "unknown global `NOT_DECLARED`") {
-		t.Fatalf("expected refusal, got %v", err)
-	}
-}
-
 func TestCancelInterruptsBlock(t *testing.T) {
 	// The block sleeps for 5s; cancelling after 200ms must terminate the
-	// process group quickly (§4.7) and stop the run there.
+	// process group quickly and stop the run there.
 	ctx, cancel := context.WithCancel(context.Background())
 	timer := time.AfterFunc(200*time.Millisecond, cancel)
 	defer timer.Stop()
@@ -295,14 +297,14 @@ func TestRunBlockIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewSession(res.Doc, Options{})
+	s, err := NewSession(res.Doc, Options{Vars: flowVars})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 
-	// Block 2 depends on the global block 1 exports — on a fresh session
-	// that global is still absent.
+	// Block 2 depends on the variable block 1 exports — on a fresh session
+	// it is still empty.
 	var events []Event
 	emit := func(ev Event) { events = append(events, ev) }
 
@@ -334,11 +336,10 @@ func TestRunBlockIsolation(t *testing.T) {
 }
 
 // TestCancelledBlockExitingZeroStopsRun covers a block that traps SIGTERM
-// and exits 0: cancellation must still stop the run (SPEC.md §4.7).
+// and exits 0: cancellation must still stop the run.
 func TestCancelledBlockExitingZeroStopsRun(t *testing.T) {
 	d := &doc.Document{
-		Dir:     t.TempDir(),
-		Globals: map[string]*string{},
+		Dir: t.TempDir(),
 		Blocks: []*doc.Block{
 			{Index: 1, Lang: "bash", Body: "trap 'exit 0' TERM\nsleep 5\n"},
 			{Index: 2, Lang: "bash", Body: "echo second-block-ran\n"},
@@ -373,8 +374,7 @@ func TestCancelledBlockExitingZeroStopsRun(t *testing.T) {
 // callback at the same time.
 func TestEventsSerialized(t *testing.T) {
 	d := &doc.Document{
-		Dir:     t.TempDir(),
-		Globals: map[string]*string{},
+		Dir: t.TempDir(),
 		Blocks: []*doc.Block{
 			{Index: 1, Lang: "bash", Body: "for i in $(seq 1 100); do echo out$i; echo err$i >&2; done\n"},
 		},
@@ -405,13 +405,13 @@ func TestSessionStepping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewSession(res.Doc, Options{})
+	s, err := NewSession(res.Doc, Options{Vars: flowVars})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 
-	// Step through blocks one at a time; state carries between steps (§4.3).
+	// Step through blocks one at a time; state carries between steps.
 	var lastOut bytes.Buffer
 	opts := s.opts // no output writers; capture via engine events instead
 	_ = opts
@@ -426,9 +426,9 @@ func TestSessionStepping(t *testing.T) {
 		t.Fatalf("remaining = %d, want 3", s.Remaining())
 	}
 
-	// After block 1 the exported global is visible to the session state.
-	if s.Globals()["GREETING"] != "hello world" {
-		t.Fatalf("GREETING = %q", s.Globals()["GREETING"])
+	// After block 1 the exported variable is visible to the session state.
+	if s.Vars()["GREETING"] != "hello world" {
+		t.Fatalf("GREETING = %q", s.Vars()["GREETING"])
 	}
 
 	br = s.RunNext(context.Background(), emit)
@@ -447,15 +447,15 @@ func TestSessionStepping(t *testing.T) {
 		t.Fatalf("blocks run = %d", s.Result().BlocksRun)
 	}
 
-	// Events must include the initial globals snapshot and one per harvest.
+	// Events must include the initial variables snapshot and one per harvest.
 	var snapshots int
 	for _, ev := range events {
-		if ev.Kind == EventGlobals {
+		if ev.Kind == EventVars {
 			snapshots++
 		}
 	}
 	if snapshots != 5 { // initial + one per block
-		t.Fatalf("globals snapshots = %d, want 5", snapshots)
+		t.Fatalf("variable snapshots = %d, want 5", snapshots)
 	}
 	_ = lastOut
 }

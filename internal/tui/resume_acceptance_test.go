@@ -13,12 +13,7 @@ import (
 	"github.com/michaelishri/exmd/internal/session"
 )
 
-const acceptanceSource = `---
-type: runbook
-globals: {GREETING, TOKEN: "default"}
----
-
-## one
+const acceptanceSource = `## one
 
 ` + "```bash exec\n" + `export GREETING="hello from one"
 echo "one done"
@@ -41,18 +36,19 @@ func acceptanceDoc(t *testing.T) string {
 	return path
 }
 
-func acceptanceViewer(t *testing.T, path string, overrides map[string]string) Model {
+func acceptanceViewer(t *testing.T, path string, sets map[string]string) Model {
 	t.Helper()
-	return newViewerFromDoc(t, 120, 40, path, overrides)
+	return newViewerFromDoc(t, 120, 40, path, sets)
 }
 
-// A user runs a block, quits, and reopens the runbook with resume. The next
-// block must see the exported global without the first block re-running.
-func TestAcceptanceResumeFromExportedGlobal(t *testing.T) {
+// A user runs a block, quits, and reopens the document with resume. The next
+// block must see the exported variable, read from the state file, without the
+// first block re-running.
+func TestAcceptanceResumeFromExportedVariable(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path := acceptanceDoc(t)
 
-	m := acceptanceViewer(t, path, nil)
+	m, statePath := withState(t, acceptanceViewer(t, path, nil), resumeState)
 	m = runBlockAt(t, m, 0)
 	m.shutdownInline()
 	m.saveSession()
@@ -61,22 +57,22 @@ func TestAcceptanceResumeFromExportedGlobal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.Load(path)
+	s, err := session.Load(path, statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s == nil {
 		t.Fatal("session was not saved on quit")
 	}
-	if err := s.Validate(res.Doc, nil); err != nil {
+	if err := s.Validate(res.Doc); err != nil {
 		t.Fatalf("resume refused: %v", err)
 	}
-	restored := NewWithSnapshot(res, nil, s)
+	restored := withStateAt(t, NewWithSnapshot(res, nil, s), statePath)
 	mm, _ := restored.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	restored = runBlockAt(t, mm.(Model), 1)
 	out := strings.Join(restored.inline[1].lines, "\n")
-	if !strings.Contains(out, "two sees [hello from one]") {
-		t.Fatalf("resumed run lost the global: %q", out)
+	if !strings.Contains(out, "two sees [hello from one] [default]") {
+		t.Fatalf("resumed run lost the variable: %q", out)
 	}
 	if restored.inline[0] == nil || !restored.inline[0].done {
 		t.Fatal("previous block's status was not restored")
@@ -111,7 +107,7 @@ func TestAcceptanceQuitMidRunSavesRealSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Validate(res.Doc, nil); err != nil {
+	if err := s.Validate(res.Doc); err != nil {
 		t.Fatalf("snapshot from quit cannot be resumed: %v", err)
 	}
 	restored := NewWithSnapshot(res, nil, s)
@@ -131,7 +127,7 @@ func TestAcceptanceResumeAfterInterruption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.New(res.Doc, nil)
+	s, err := session.New(res.Doc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,11 +138,11 @@ func TestAcceptanceResumeAfterInterruption(t *testing.T) {
 	s.Blocks = []session.BlockSnapshot{{
 		Key: keys[0], Index: 0, Lines: []string{"partial output"}, Active: true,
 	}}
-	if err := session.Save(path, s); err != nil {
+	if err := session.Save(s); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := session.Load(path)
+	loaded, err := session.Load(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,11 +169,11 @@ func TestAcceptanceProseEditStillResumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.New(res.Doc, nil)
+	s, err := session.New(res.Doc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Save(path, s); err != nil {
+	if err := session.Save(s); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(acceptanceSource+"\nedited\n"), 0o600); err != nil {
@@ -187,10 +183,10 @@ func TestAcceptanceProseEditStillResumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Validate(changed.Doc, nil); err != nil {
+	if err := s.Validate(changed.Doc); err != nil {
 		t.Fatalf("edited document should resume: %v", err)
 	}
-	plan, err := s.Plan(changed.Doc, nil)
+	plan, err := s.Plan(changed.Doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +205,7 @@ func TestAcceptanceEditedCalledFileKeepsBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "runbook.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec\nsource helper.sh\n```\n"
+	src := "```bash exec\nsource helper.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -217,17 +213,17 @@ func TestAcceptanceEditedCalledFileKeepsBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.New(res.Doc, nil)
+	s, err := session.New(res.Doc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Save(path, s); err != nil {
+	if err := session.Save(s); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(script, []byte("echo new\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := s.Plan(res.Doc, nil)
+	plan, err := s.Plan(res.Doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,35 +232,12 @@ func TestAcceptanceEditedCalledFileKeepsBlock(t *testing.T) {
 	}
 }
 
-// Launch-time overrides are part of the snapshot's identity.
-func TestAcceptanceOverridesRequired(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path := acceptanceDoc(t)
-	res, err := doc.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{"TOKEN": "nightly"}
-	s, err := session.New(res.Doc, want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Validate(res.Doc, want); err != nil {
-		t.Fatalf("matching overrides refused: %v", err)
-	}
-	for _, got := range []map[string]string{nil, {"TOKEN": "prod"}} {
-		if err := s.Validate(res.Doc, got); err == nil {
-			t.Fatalf("different overrides accepted: %v", got)
-		}
-	}
-}
-
 // A truncated or hand-edited snapshot is reported instead of silently
 // starting a fresh session.
 func TestAcceptanceCorruptSnapshotRejected(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path := acceptanceDoc(t)
-	snapPath, err := session.Path(path)
+	snapPath, err := session.Path(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,14 +251,14 @@ func TestAcceptanceCorruptSnapshotRejected(t *testing.T) {
 	if err := os.WriteFile(snapPath, []byte("version: [oops\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = session.Load(path)
+	_, err = session.Load(path, "")
 	if err == nil || !strings.Contains(err.Error(), "parse") {
 		t.Fatalf("corrupt snapshot not reported: %v", err)
 	}
 }
 
-// Continuous saving keeps a single latest snapshot with the cumulative
-// globals and output of every completed block.
+// Continuous saving keeps a single latest snapshot with the output of every
+// completed block.
 func TestAcceptanceLatestSnapshotWins(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path := acceptanceDoc(t)
@@ -296,9 +269,6 @@ func TestAcceptanceLatestSnapshotWins(t *testing.T) {
 	s := savedSnapshotFor(t, path)
 	if len(s.Blocks) != 2 || s.Next != 2 {
 		t.Fatalf("snapshot did not accumulate: blocks=%d next=%d", len(s.Blocks), s.Next)
-	}
-	if s.Globals["GREETING"] != "hello from one" {
-		t.Fatalf("globals not accumulated: %+v", s.Globals)
 	}
 	if len(s.Blocks) != 2 {
 		t.Fatalf("saved %d blocks, want 2", len(s.Blocks))
@@ -339,7 +309,7 @@ func TestAcceptanceCursorRestored(t *testing.T) {
 
 func savedSnapshotFor(t *testing.T, path string) *session.Snapshot {
 	t.Helper()
-	s, err := session.Load(path)
+	s, err := session.Load(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}

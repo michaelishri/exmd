@@ -6,9 +6,8 @@ import (
 	"strconv"
 )
 
-// toolAttributes are the block attributes exmd understands. The spec defines
-// none (SPEC.md §3.1): these only change how exmd presents a block, never how
-// it runs. Each entry validates a value and describes what it accepts.
+// toolAttributes are the block attributes exmd understands. They only change
+// how exmd presents a block, never how it runs. Each entry validates a value and describes what it accepts.
 var toolAttributes = map[string]struct {
 	valid func(string) bool
 	want  string
@@ -23,8 +22,8 @@ func positiveInt(v string) bool {
 }
 
 // toolAttributeDiags warns about an attribute exmd does not know, or a value
-// it cannot use. Warnings never stop a runbook: another runner may know the
-// attribute, and it cannot change what a block does.
+// it cannot use. Warnings never stop a document: an attribute cannot change
+// what a block does.
 func toolAttributeDiags(a BlockAttribute, line int) []Diagnostic {
 	spec, ok := toolAttributes[a.Key]
 	if !ok {

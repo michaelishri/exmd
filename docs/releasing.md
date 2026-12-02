@@ -61,7 +61,7 @@ done
 host="exmd-$(go env GOHOSTOS)-$(go env GOHOSTARCH)"
 smoke_dir="$(mktemp -d "${TMPDIR:-/tmp}/exmd-smoke.XXXXXX")"
 tar -xzf "$release_dir/$host.tar.gz" -C "$smoke_dir"
-test "$("$smoke_dir/exmd" --version)" = "exmd version $version (spec v1)"
+test "$("$smoke_dir/exmd" --version)" = "exmd version $version"
 "$smoke_dir/exmd" check internal/doc/testdata/valid-flow.md
 ```
 

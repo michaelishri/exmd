@@ -1,8 +1,5 @@
 ---
-type: runbook
-title: Flow globals
-spec: 1
-globals: {ENV: staging, JOB_ID, NOTE: "hello from frontmatter"}
+title: Flow
 ---
 
 ## Step one

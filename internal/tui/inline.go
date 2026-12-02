@@ -59,6 +59,7 @@ type inlineState struct {
 	boxIndent int        // indent used for rendered
 	boxTheme  string     // theme used for rendered
 	urlIndex  int        // next URL to copy from this block's output
+	warnings  []string   // the engine's notices from the latest run, e.g. an ignored export
 
 	// revealAt ends the clear hold of the latest run: until then the box
 	// shows only the running row (see clearHold). showsRunning records
@@ -159,7 +160,7 @@ func (m *Model) inlineActive() bool {
 	return false
 }
 
-// stopActiveRuns cancels every in-flight inline run (SPEC.md §4.7). The
+// stopActiveRuns cancels every in-flight inline run. The
 // engine terminates each block's process group; finalization happens later
 // when inlineDoneMsg arrives.
 func (m *Model) stopActiveRuns() {
@@ -196,18 +197,19 @@ func (m *Model) beginInlineRun() tea.Cmd {
 	st.active, st.done, st.stale = true, false, false
 	st.lines, st.widths, st.pending, st.result, st.err = nil, nil, "", nil, nil
 	st.status, st.box, st.urlIndex = 0, nil, 0
+	st.warnings = nil
 	st.dropped, st.overflow, st.urlsValid = 0, false, false
 
 	// One session for all inline runs carries the harvest delta between
-	// blocks (SPEC.md §4.3): running #3 then #9 sees #3's WORK.
+	// blocks: running #3 then #9 sees #3's WORK.
 	if m.inlineSession == nil {
 		var (
 			s   *exec.Session
 			err error
 		)
-		opts := exec.Options{Overrides: m.overrides, HostEnv: m.hostEnv}
+		opts := exec.Options{Vars: m.runVars(), HostEnv: m.hostEnv}
 		if m.resuming {
-			s, err = exec.NewSessionFromState(m.doc, opts, m.restoredState)
+			s, err = exec.NewSessionAt(m.doc, opts, m.restoredNext)
 		} else {
 			s, err = exec.NewSession(m.doc, opts)
 		}
@@ -282,7 +284,24 @@ func (st *inlineState) applyEvent(ev exec.Event) {
 		st.write(ev.Data)
 	case exec.EventBlockEnd:
 		st.status = ev.Status
+	case exec.EventWarning:
+		st.warnings = append(st.warnings, ev.Message)
 	}
+}
+
+// warningFlash is the footer text for a block's engine notices: an export that
+// was ignored because its name is not in the state file, or a block that left
+// no environment behind. Without a state file it says how to keep exports.
+func (m *Model) warningFlash(index int) string {
+	st := m.stateFor(index)
+	if len(st.warnings) == 0 {
+		return ""
+	}
+	text := fmt.Sprintf("block %d: %s", index+1, strings.Join(st.warnings, " · "))
+	if m.statePath == "" && strings.Contains(text, "not in the state file") {
+		text += " — run with --state to keep exports"
+	}
+	return text
 }
 
 // applyInlineEvents folds a batch of engine observations into a block's
@@ -294,9 +313,12 @@ func (m *Model) applyInlineEvents(index int, evs []exec.Event) {
 	}
 	for _, ev := range evs {
 		st.applyEvent(ev)
-		if ev.Kind == exec.EventGlobals {
-			m.track.observe(index+1, ev.Globals)
+		if ev.Kind == exec.EventVars {
+			m.observeVars(index+1, ev.Vars)
 		}
+	}
+	if text := m.warningFlash(index); text != "" {
+		m.flash = text
 	}
 	m.rebuildInlineBox(index)
 	m.refreshInlineContent(index)
@@ -314,6 +336,9 @@ func (m *Model) finalizeInline(index int, result *exec.RunResult) {
 	m.engineBusy = false
 	if st.rerun {
 		m.flash = fmt.Sprintf("block %d rerun — output replaced", index+1)
+		if text := m.warningFlash(index); text != "" {
+			m.flash += " — " + text
+		}
 	}
 	m.recordRun(index)
 	m.rebuildInlineBox(index)

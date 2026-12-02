@@ -1,5 +1,4 @@
 ---
-type: runbook
 title: No closing marker
 
 ## Heading

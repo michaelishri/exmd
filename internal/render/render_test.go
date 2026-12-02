@@ -48,7 +48,7 @@ func TestRenderStructure(t *testing.T) {
 	// Executable blocks get a badge line with the source line number.
 	var found bool
 	for _, l := range out.Lines {
-		if strings.Contains(l, "bash — line 17") {
+		if strings.Contains(l, "bash — line 19") {
 			found = true
 		}
 	}

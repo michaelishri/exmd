@@ -13,8 +13,7 @@ import (
 // following an executable fence must render on the page, not inside the
 // executable block's shaded surface.
 func TestProseAfterExecBlockIsOutsideSurface(t *testing.T) {
-	d := loadSource(t, "---\ntype: runbook\n---\n\n"+
-		"```bash exec\n./scripts/myscript.sh\n```\n\nMy text.\n")
+	d := loadSource(t, "```bash exec\n./scripts/myscript.sh\n```\n\nMy text.\n")
 	out := Render(d, 80, theme.Dark)
 	if len(out.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(out.Blocks))
@@ -58,8 +57,7 @@ func TestProseAfterExecBlockIsOutsideSurface(t *testing.T) {
 // TestDisplayFenceAfterExecBlockIsNotShaded checks that a display-only fence
 // following an executable block is its own chunk and keeps the page surface.
 func TestDisplayFenceAfterExecBlockIsNotShaded(t *testing.T) {
-	d := loadSource(t, "---\ntype: runbook\n---\n\n"+
-		"```bash exec\necho hello\n```\n\n```bash\nplain fence\n```\n\nAfter.\n")
+	d := loadSource(t, "```bash exec\necho hello\n```\n\n```bash\nplain fence\n```\n\nAfter.\n")
 	out := Render(d, 80, theme.Dark)
 	if len(out.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(out.Blocks))
@@ -82,8 +80,7 @@ func TestDisplayFenceAfterExecBlockIsNotShaded(t *testing.T) {
 // TestHeadingAfterBlockProse checks that prose does not hide a following
 // heading's mark or number, even with no blank line before the heading.
 func TestHeadingAfterBlockProse(t *testing.T) {
-	d := loadSource(t, "---\ntype: runbook\n---\n\n"+
-		"```bash exec\necho hello\n```\n\nMy text.\n## Step\n\nEnd.\n")
+	d := loadSource(t, "```bash exec\necho hello\n```\n\nMy text.\n## Step\n\nEnd.\n")
 	out := Render(d, 80, theme.Dark)
 	if len(out.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(out.Blocks))
@@ -111,8 +108,7 @@ func TestHeadingAfterBlockProse(t *testing.T) {
 // TestAdjacentExecBlocks checks that a block ending immediately before the
 // next one still renders both blocks with their own surfaces.
 func TestAdjacentExecBlocks(t *testing.T) {
-	d := loadSource(t, "---\ntype: runbook\n---\n\n"+
-		"```bash exec\necho one\n```\n```bash exec\necho two\n```\n\nMy text.\n")
+	d := loadSource(t, "```bash exec\necho one\n```\n```bash exec\necho two\n```\n\nMy text.\n")
 	out := Render(d, 80, theme.Dark)
 	if len(out.Blocks) != 2 {
 		t.Fatalf("blocks = %d, want 2", len(out.Blocks))
@@ -147,8 +143,7 @@ func TestAdjacentExecBlocks(t *testing.T) {
 // TestProseAfterExecBlockNotty checks the unstyled pipeline still separates
 // the block from following prose.
 func TestProseAfterExecBlockNotty(t *testing.T) {
-	d := loadSource(t, "---\ntype: runbook\n---\n\n"+
-		"```bash exec\necho hello\n```\n\nMy text.\n")
+	d := loadSource(t, "```bash exec\necho hello\n```\n\nMy text.\n")
 	out := Render(d, 80, theme.Notty)
 	if len(out.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(out.Blocks))

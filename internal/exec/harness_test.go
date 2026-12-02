@@ -11,8 +11,25 @@ import (
 	"github.com/michaelishri/exmd/internal/doc"
 )
 
-// runSource writes a runbook (plus extra files beside it) and runs it.
+// runSource writes a document (plus extra files beside it) and runs it.
 func runSource(t *testing.T, src string, files map[string]string) (*RunResult, string, string) {
+	t.Helper()
+	return runSourceVars(t, src, files, nil)
+}
+
+// runSourceVars is runSource with variables the run manages.
+func runSourceVars(t *testing.T, src string, files map[string]string, vars map[string]string) (*RunResult, string, string) {
+	t.Helper()
+	return runSourceFull(t, src, files, nil, vars)
+}
+
+// runSourceHost is runSourceVars with a host environment.
+func runSourceHost(t *testing.T, src string, host []string, vars map[string]string) (*RunResult, string, string) {
+	t.Helper()
+	return runSourceFull(t, src, nil, host, vars)
+}
+
+func runSourceFull(t *testing.T, src string, files map[string]string, host []string, vars map[string]string) (*RunResult, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range files {
@@ -37,7 +54,7 @@ func runSource(t *testing.T, src string, files map[string]string) (*RunResult, s
 		t.Fatalf("fixture has errors:\n%s", diagText(res))
 	}
 	var out, errOut bytes.Buffer
-	result, err := Run(context.Background(), res.Doc, Options{Stdout: &out, Stderr: &errOut})
+	result, err := Run(context.Background(), res.Doc, Options{Vars: vars, HostEnv: host, Stdout: &out, Stderr: &errOut})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,12 +63,14 @@ func runSource(t *testing.T, src string, files map[string]string) (*RunResult, s
 
 func bashDoc(blocks ...string) string {
 	var sb strings.Builder
-	sb.WriteString("---\ntype: runbook\nglobals: {A, B}\n---\n")
 	for _, b := range blocks {
 		sb.WriteString("\n```bash exec\n" + b + "\n```\n")
 	}
 	return sb.String()
 }
+
+// abVars are the variables bashDoc runs manage.
+var abVars = map[string]string{"A": "", "B": ""}
 
 func hasWarning(r *RunResult, part string) bool {
 	for _, w := range r.Warnings {
@@ -64,7 +83,7 @@ func hasWarning(r *RunResult, part string) bool {
 
 // TestBashHarnessUnderBlockTraps covers the ways a block's own EXIT trap
 // and shell options used to defeat the harvest. Each case must keep its
-// exports, its exit status, and the observable trap behaviour (§5.1.4).
+// exports, its exit status, and the observable trap behaviour.
 func TestBashHarnessUnderBlockTraps(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -109,7 +128,7 @@ func TestBashHarnessUnderBlockTraps(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r, out, errOut := runSource(t, bashDoc(c.block), nil)
+			r, out, errOut := runSourceVars(t, bashDoc(c.block), nil, abVars)
 			if r.ExitStatus != c.wantStatus {
 				t.Errorf("status = %d, want %d (stderr %q)", r.ExitStatus, c.wantStatus, errOut)
 			}
@@ -124,10 +143,10 @@ func TestBashHarnessUnderBlockTraps(t *testing.T) {
 			if strings.Contains(out, "nope") || strings.Contains(out, "zero") {
 				t.Errorf("a replaced or removed handler ran: %q", out)
 			}
-			if got := r.Globals["A"]; got != c.wantA {
+			if got := r.Vars["A"]; got != c.wantA {
 				t.Errorf("A = %q, want %q", got, c.wantA)
 			}
-			if got := r.Globals["B"]; got != c.wantB {
+			if got := r.Vars["B"]; got != c.wantB {
 				t.Errorf("B = %q, want %q", got, c.wantB)
 			}
 			if hasWarning(r, "no environment dump") {
@@ -140,8 +159,8 @@ func TestBashHarnessUnderBlockTraps(t *testing.T) {
 // TestReplacedProcessWarns: a block that execs away leaves no dump; the
 // lost exports are reported instead of silently dropped.
 func TestReplacedProcessWarns(t *testing.T) {
-	r, _, _ := runSource(t, bashDoc("export A=1\nexec true"), nil)
-	if _, ok := r.Globals["A"]; ok {
+	r, _, _ := runSourceVars(t, bashDoc("export A=1\nexec true"), nil, abVars)
+	if r.Vars["A"] != "" {
 		t.Fatalf("A harvested from a block with no dump")
 	}
 	if !hasWarning(r, "block 1 left no environment dump") {
@@ -150,7 +169,7 @@ func TestReplacedProcessWarns(t *testing.T) {
 }
 
 // TestTruncatedDumpIgnored: a dump cut short (no end record) is not applied,
-// so a half-written value never becomes a global.
+// so a half-written value never becomes a variable.
 func TestTruncatedDumpIgnored(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
 	if err := os.WriteFile(path, []byte(bashDoc("true")), 0o600); err != nil {
@@ -160,7 +179,7 @@ func TestTruncatedDumpIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewSession(res.Doc, Options{HostEnv: []string{}})
+	s, err := NewSession(res.Doc, Options{HostEnv: []string{}, Vars: map[string]string{"A": ""}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,10 +195,10 @@ func TestTruncatedDumpIgnored(t *testing.T) {
 		if err := os.WriteFile(envOut, []byte(tc.data), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		delete(s.globals, "A")
+		s.vars["A"] = ""
 		s.harvest(res.Doc.Blocks[0], nil, envOut, nil)
-		if _, ok := s.globals["A"]; ok != tc.want {
-			t.Errorf("dump %q: A harvested = %v, want %v", tc.data, ok, tc.want)
+		if got := s.vars["A"] != ""; got != tc.want {
+			t.Errorf("dump %q: A harvested = %v, want %v", tc.data, got, tc.want)
 		}
 	}
 }
@@ -188,8 +207,7 @@ func TestTruncatedDumpIgnored(t *testing.T) {
 // with it first on sys.path, so modules beside the document import — also
 // from a file the block calls with runpy.
 func TestPythonImportsBesideDocument(t *testing.T) {
-	src := "---\ntype: runbook\n---\n\n" +
-		"```python exec\nimport runpy\nrunpy.run_path(\"sub/main.py\")\n```\n\n" +
+	src := "```python exec\nimport runpy\nrunpy.run_path(\"sub/main.py\")\n```\n\n" +
 		"```python exec\nimport top\nprint(top.X)\n```\n"
 	files := map[string]string{
 		"sub/main.py": "import top\nprint(top.X)",

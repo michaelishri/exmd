@@ -19,17 +19,19 @@ import (
 	"github.com/michaelishri/exmd/internal/theme"
 )
 
-// envViewerWith builds a viewer on the resume fixture (globals GREETING, bare,
-// and TOKEN, default "default") with a startup .env report.
-func envViewerWith(t *testing.T, report EnvReport, overrides map[string]string, w, h int) Model {
+// envViewerWith builds a viewer on the resume fixture, run against a state
+// file with GREETING (empty) and TOKEN ("default"), with a startup .env
+// report. sets are --set values.
+func envViewerWith(t *testing.T, report EnvReport, sets map[string]string, w, h int) Model {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	res, err := doc.Load(resumeFixture)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, _ := New(res, overrides).WithEnvReport(report).Update(tea.WindowSizeMsg{Width: w, Height: h})
-	return m.(Model)
+	m, _ := withState(t, New(res, sets), resumeState)
+	mm, _ := m.WithEnvReport(report).Update(tea.WindowSizeMsg{Width: w, Height: h})
+	return mm.(Model)
 }
 
 func sampleReport() EnvReport {
@@ -153,7 +155,7 @@ func TestEnvStatusLabels(t *testing.T) {
 	want := map[string]string{
 		"API_KEY": "loaded",
 		"REGION":  "overrides shell",
-		"TOKEN":   "sets global", // declared by the document
+		"TOKEN":   "state wins", // a variable of the state file
 		"PATH":    "ignored",
 	}
 	for name, label := range want {
@@ -162,27 +164,27 @@ func TestEnvStatusLabels(t *testing.T) {
 		}
 	}
 	view := screen(m)
-	for _, label := range []string{"loaded", "overrides shell", "sets global", "ignored"} {
+	for _, label := range []string{"loaded", "overrides shell", "state wins", "ignored"} {
 		if !strings.Contains(view, label) {
 			t.Errorf("the view is missing %q", label)
 		}
 	}
 }
 
-// A declared global takes the file's value as its start, so it reads "sets
-// global" even when the file also replaced a shell value.
-func TestDeclaredGlobalSetByEnvFile(t *testing.T) {
+// A variable of the state file beats the .env file, so the file's entry reads
+// "state wins" even when it also replaced a shell value.
+func TestStateVariableOverridesTheEnvFileEntry(t *testing.T) {
 	defer SetTheme(theme.Dark)
 	r := EnvReport{Source: ".env", Entries: []dotenv.Report{{Name: "TOKEN", Value: "x", Status: dotenv.StatusOverrides}}}
 	m := gotoEnvPage(envViewerWith(t, r, nil, 120, 40))
 	for _, row := range m.envRows() {
-		if row.kind == envRowVar && row.secret && row.label != "sets global" {
-			t.Errorf("label = %q, want sets global", row.label)
+		if row.kind == envRowVar && row.secret && row.label != "state wins" {
+			t.Errorf("label = %q, want state wins", row.label)
 		}
 	}
 }
 
-func TestEnvGlobalsSectionShowsOrigins(t *testing.T) {
+func TestEnvStateSectionShowsOrigins(t *testing.T) {
 	defer SetTheme(theme.Dark)
 	m := envViewerWith(t, sampleReport(), map[string]string{"TOKEN": "from-flag"}, 120, 40)
 	m = runBlockAt(t, m, 0)
@@ -201,14 +203,14 @@ func TestEnvGlobalsSectionShowsOrigins(t *testing.T) {
 		t.Errorf("TOKEN = %v", got["TOKEN"])
 	}
 	view := screen(m)
-	for _, want := range []string{"Globals", "GREETING", "hello from one", "block 1", "--set"} {
+	for _, want := range []string{"State: ", "run.env", "GREETING", "hello from one", "block 1", "--set"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the view is missing %q", want)
 		}
 	}
 }
 
-func TestEnvGlobalsAbsentAndDefault(t *testing.T) {
+func TestEnvStateSectionShowsEmptyAndStartingValues(t *testing.T) {
 	defer SetTheme(theme.Dark)
 	m := gotoEnvPage(envViewerWith(t, EnvReport{Note: "turned off by --no-env-file"}, nil, 120, 40))
 	got := map[string][2]string{}
@@ -217,11 +219,25 @@ func TestEnvGlobalsAbsentAndDefault(t *testing.T) {
 			got[r.name] = [2]string{m.envValueText(r), r.label}
 		}
 	}
-	if got["GREETING"] != [2]string{"–", "absent"} {
+	if got["GREETING"] != [2]string{"(empty)", "state file"} {
 		t.Errorf("GREETING = %v", got["GREETING"])
 	}
-	if got["TOKEN"] != [2]string{"default", "default"} {
+	if got["TOKEN"] != [2]string{"default", "state file"} {
 		t.Errorf("TOKEN = %v", got["TOKEN"])
+	}
+}
+
+// State values are shown plainly: secrets belong in .env, not in a state file.
+func TestStateValuesAreNotHidden(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	m := gotoEnvPage(envViewerWith(t, EnvReport{}, nil, 120, 40))
+	if !strings.Contains(screen(m), "default") || strings.Contains(screen(m), hiddenValue) {
+		t.Errorf("state values should be visible without s:\n%s", screen(m))
+	}
+	for _, r := range m.envRows() {
+		if r.kind == envRowVar && r.secret {
+			t.Errorf("%s is treated as a secret", r.name)
+		}
 	}
 }
 
@@ -234,7 +250,7 @@ func TestEnvPageFollowsEventsWhileOpen(t *testing.T) {
 		t.Fatal("precondition")
 	}
 	next, _ := m.Update(inlineEventMsg{index: 1, evs: []exec.Event{
-		{Kind: exec.EventGlobals, Globals: map[string]string{"TOKEN": "default", "GREETING": "live-value"}},
+		{Kind: exec.EventVars, Vars: map[string]string{"TOKEN": "default", "GREETING": "live-value"}},
 	}})
 	m = next.(Model)
 	view := screen(m)
@@ -243,7 +259,7 @@ func TestEnvPageFollowsEventsWhileOpen(t *testing.T) {
 	}
 
 	next, _ = m.Update(inlineEventMsg{index: 2, evs: []exec.Event{
-		{Kind: exec.EventGlobals, Globals: map[string]string{"TOKEN": "default"}},
+		{Kind: exec.EventVars, Vars: map[string]string{"TOKEN": "default", "GREETING": ""}},
 	}})
 	view = screen(next.(Model))
 	if strings.Contains(view, "live-value") || !strings.Contains(view, "unset by block 3") {
@@ -307,17 +323,6 @@ func TestEnvNoteWhenPreferenceChangedMidSession(t *testing.T) {
 		t.Error("missing the note for turning loading on")
 	}
 
-	// An explicit --env-file ignores the preference, so no note.
-	explicit := EnvReport{Source: "x.env", Entries: sampleReport().Entries, Explicit: true}
-	m = envViewerWith(t, explicit, nil, 120, 40)
-	m = pressKey(m, runeKey(','))
-	m = pressKey(m, keyDown)
-	m = pressKey(m, keyEnt)
-	m = pressKey(m, keyUp)
-	m = pressKey(m, keyEnt)
-	if strings.Contains(screen(m), "applies next launch") {
-		t.Error("an explicit --env-file is unaffected by the preference")
-	}
 }
 
 func TestEnvValueFormatting(t *testing.T) {
@@ -426,7 +431,7 @@ func TestEnvSelectedRowIsHighlighted(t *testing.T) {
 	rows := m.envRows()
 	sel := envSelectable(rows)
 	if len(sel) != 6 {
-		t.Fatalf("selectable = %d, want 4 .env + 2 globals", len(sel))
+		t.Fatalf("selectable = %d, want 4 .env + 2 state variables", len(sel))
 	}
 	for _, i := range sel {
 		if rows[i].kind != envRowVar {
@@ -501,18 +506,18 @@ func TestEnvCopyEdgeCases(t *testing.T) {
 		t.Errorf("a multi-line value must be copied whole, got %q", got)
 	}
 
-	// Walk to GREETING, which is absent.
+	// Walk to GREETING, which is empty in the state file.
 	m = pressKey(m, runeKey('j'))
 	seq = captureClipboard(t, func() { m = pressCopy(m) })
-	if seq != "" || !strings.Contains(m.flash, "GREETING is not set") {
-		t.Errorf("absent global: seq %q, flash %q", seq, m.flash)
+	if seq != "" || !strings.Contains(m.flash, "GREETING is empty") {
+		t.Errorf("empty state value: seq %q, flash %q", seq, m.flash)
 	}
 }
 
-func TestEnvCopyGlobalValue(t *testing.T) {
+func TestEnvCopyStateValue(t *testing.T) {
 	defer SetTheme(theme.Dark)
 	m := gotoEnvPage(envViewerWith(t, EnvReport{}, nil, 120, 40))
-	m = pressKey(m, runeKey('j')) // GREETING absent -> TOKEN
+	m = pressKey(m, runeKey('j')) // GREETING (empty) -> TOKEN
 	seq := captureClipboard(t, func() { m = pressCopy(m) })
 	if got := clipPayload(t, seq); got != "default" || m.flash != "copied TOKEN" {
 		t.Errorf("copied %q, flash %q", got, m.flash)
@@ -523,7 +528,7 @@ func TestEnvPageWithNothingToSelect(t *testing.T) {
 	defer SetTheme(theme.Dark)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "plain.md")
-	if err := os.WriteFile(path, []byte("---\ntype: runbook\n---\n# T\n\n```bash exec\necho hi\n```\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("# T\n\n```bash exec\necho hi\n```\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -534,7 +539,7 @@ func TestEnvPageWithNothingToSelect(t *testing.T) {
 	mm, _ := New(res, nil).WithEnvReport(EnvReport{Note: "turned off by --no-env-file"}).Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m := gotoEnvPage(mm.(Model))
 	view := screen(m)
-	if !strings.Contains(view, "the document declares no globals") || !strings.Contains(view, "turned off by --no-env-file") {
+	if !strings.Contains(view, "no variables: exports are ignored") || !strings.Contains(view, "turned off by --no-env-file") {
 		t.Errorf("missing explanations:\n%s", view)
 	}
 	for _, key := range []tea.KeyMsg{keyDown, keyUp, runeKey('j'), runeKey('k'), runeKey('s'), runeKey('s'), runeKey('c')} {
@@ -605,7 +610,7 @@ func TestEnvPageIsReadOnly(t *testing.T) {
 		t.Errorf("hostEnv = %v", m.hostEnv)
 	}
 	if m.track.values["TOKEN"] != "default" {
-		t.Errorf("globals changed: %v", m.track.values)
+		t.Errorf("variables changed: %v", m.track.values)
 	}
 }
 

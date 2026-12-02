@@ -1,11 +1,10 @@
-// Package doc implements the document load path of the exmd specification
-// (SPEC.md §2): frontmatter parsing and validation, executable-fence
-// extraction (§3), the document outline, and collect-all load-time
-// diagnostics (§2.3).
+// Package doc implements the document load path: optional frontmatter (only
+// `title` is read), executable-fence extraction, the document outline, and
+// collect-all load-time diagnostics.
 //
 // Loading never aborts on the first problem: every diagnosable issue is
 // collected so `exmd check` can report them all at once. Execution is
-// refused entirely when any error-severity diagnostic is present (§6.1).
+// refused entirely when any error-severity diagnostic is present.
 package doc
 
 import (
@@ -13,14 +12,14 @@ import (
 	"sort"
 )
 
-// Severity classifies a diagnostic (SPEC.md §6.1).
+// Severity classifies a diagnostic.
 type Severity int
 
 const (
 	// SeverityError marks a load-time problem that prevents execution.
 	SeverityError Severity = iota
-	// SeverityWarning marks a recoverable problem, such as unknown
-	// frontmatter keys (SPEC.md §2.1).
+	// SeverityWarning marks a recoverable problem, such as an unknown
+	// block attribute.
 	SeverityWarning
 )
 

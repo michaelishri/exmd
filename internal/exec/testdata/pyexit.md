@@ -1,7 +1,3 @@
----
-type: runbook
----
-
 ## one
 
 ```python3 exec

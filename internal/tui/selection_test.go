@@ -174,9 +174,9 @@ func TestDragCopiesOnRelease(t *testing.T) {
 func TestMultiLineReverseDragCopies(t *testing.T) {
 	m := newViewer(t, 120, 40)
 	title := pointForText(t, m, "exmd feature tour")
-	body := pointForText(t, m, "This runbook")
+	body := pointForText(t, m, "This document")
 	start := selPoint{line: title.line, col: title.col + len("exmd")}
-	end := selPoint{line: body.line, col: body.col + len("This run")}
+	end := selPoint{line: body.line, col: body.col + len("This doc")}
 
 	seq := captureClipboard(t, func() {
 		m = beginDrag(m, end, start)
@@ -184,7 +184,7 @@ func TestMultiLineReverseDragCopies(t *testing.T) {
 	})
 	text := clipPayload(t, seq)
 	if !strings.Contains(text, "feature tour") || !strings.Contains(text, "\n") ||
-		!strings.Contains(text, "This run") {
+		!strings.Contains(text, "This doc") {
 		t.Fatalf("copied text = %q, want the reverse-selected span in document order", text)
 	}
 	if !strings.Contains(m.flash, "lines from selection") {

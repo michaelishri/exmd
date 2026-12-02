@@ -2,16 +2,14 @@
 
 > Executable Markdown: ordinary `.md` files that run.
 
-A **runbook** is a Markdown document whose fenced code blocks execute in order,
-sharing state through environment variables. Documents stay fully valid Markdown —
-readable, renderable, and diffable everywhere.
+A document is an ordinary Markdown file whose ```` ```bash exec ```` and
+```` ```python3 exec ```` fenced blocks run in order. Each block is a fresh
+process, and values pass from one block to the next through environment
+variables. Documents stay fully valid Markdown — readable, renderable, and
+diffable everywhere — and a plain ```` ```bash ```` block never runs.
 
 ````markdown
----
-type: runbook
-title: Deploy the API
-globals: {ENV: staging, IMAGE_TAG: latest, DEPLOY_ID}
----
+# Deploy the API
 
 ## Build
 
@@ -26,23 +24,23 @@ os.environ["DEPLOY_ID"] = register_deployment()
 ```
 ````
 
-## The spec and the tool are different things
+The variables a run may read and change live in a **state file**, a `.env` style
+file you keep next to the document:
 
-This repo deliberately separates the two. Don't confuse them:
+```sh
+# deploy.env — template for deploy.md
+TARGET=staging
+IMAGE_TAG=latest
+DEPLOY_ID=
+```
 
-| | **The specification** | **The tool** |
-|---|---|---|
-| Lives in | `SPEC.md` | `exmd` — this repo's Go implementation |
-| Defines | The document format and execution semantics: frontmatter schema, `globals`, `lang exec` fences, the env-harvest state rule, failure behavior | Everything about *using* the runner: the TUI, rendering, colors, progress views, keybindings |
-| Normative? | Yes — a versioned contract (v1); any runner, in any language, can conform | No — one conforming implementation of the spec |
-| Changes when | The format or semantics evolve (bump the `spec:` version) | Whenever the UX improves — no spec impact |
+```sh
+exmd deploy.md --state runs/2026-12-02.env --from-state deploy.env
+```
 
-Rules of thumb:
-
-- A change to what a **document** means, or how **blocks execute** → belongs in the spec.
-- A change to how the **human** drives or watches the runner → tool only.
-- The tool may add UX on top; it never weakens spec semantics (no interpolation, no
-  persistent sessions — see SPEC.md §9).
+That copies the template to `runs/2026-12-02.env` and opens the document. When a
+block exports `DEPLOY_ID`, exmd writes the new value into that line of the file.
+See [State files](#state-files).
 
 ## Install with Homebrew
 
@@ -56,18 +54,25 @@ exmd --version
 
 ## The tool
 
-`exmd` is the reference implementation of the spec, written in Go. **Execution is a
-TUI experience.** Headless commands are utilities that read and validate documents —
-they never execute blocks:
+**Execution is a TUI experience.** Headless commands are utilities that read and
+validate documents and state files — they never execute blocks:
 
-- `exmd check DOC` — validate the document: frontmatter, fence grammar, adapters
-  and interpreters; reports all diagnostics at once
+- `exmd check DOC [--state FILE]` — validate the document (fence grammar,
+  adapters and interpreters) and, with `--state`, a state file; reports every
+  problem at once
+- `exmd check FILE.env` — validate a state file or a template: syntax, repeated
+  names, and names that may not be state variables
 - `exmd print DOC [--width N] [--theme NAME]` — render the document to the
   terminal
 - `exmd list DOC` — enumerate executable blocks: index, language, line number,
   attributes
-- `exmd globals DOC [--set KEY=VALUE]...` — show the document's parameter surface:
-  declared globals, defaults, overrides, and what starts present vs absent
+- `exmd state DOC [--state FILE] [--from-state TEMPLATE] [--set KEY=VALUE]...` —
+  show the variables a run would start with and where each value comes from. It
+  changes nothing: a state file that does not exist yet is read from its
+  template instead of being created.
+
+A path ending in `.md` is a document; `check` treats any other path as a state
+file.
 
 Themes are owned by the tool, not mixed with the terminal palette. Every
 palette paints the whole canvas, so the reader looks the same in a light
@@ -136,8 +141,8 @@ Add `tail=N` to a block's fence to show only the last N lines of its output:
 The output box then ends with those lines, under a "… 42 earlier line(s) — o to
 show all" row; with the block selected, **`o`** toggles between the last N lines
 and everything. `c` always copies the full output. Attributes like `tail` are
-tool hints, not part of the spec: they never change how a block runs, and exmd
-warns (without refusing the document) about ones it does not know. Drag
+hints for the viewer: they never change how a block runs, and exmd warns
+(without refusing the document) about ones it does not know. Drag
 with the mouse in
 the text pane to select any on-screen text; releasing copies the selection to
 the clipboard as plain text. When the focused block's output contains `http://`
@@ -154,6 +159,70 @@ output moves: the code, the prose and other blocks' output stay put, and
 rerunning the block starts it at the left again. The keys do nothing when every
 line fits, and `c` still copies the full output. To wrap long lines instead, turn
 on **Wrap output** in the [settings](#settings).
+
+### State files
+
+A state file is a `.env` style file that holds the variables a run may change.
+It is the whole contract: a block can only keep a variable that is in the file.
+
+```sh
+# deploy.env
+TARGET=staging              # which environment
+IMAGE_TAG=latest
+DEPLOY_ID=
+NOTES="two words"
+```
+
+Syntax is the same as a [`.env` file](#environment-files): `NAME=value`, an
+optional `export` prefix, `#` comments, and single or double quotes. Names must
+be valid, unique, and not one the shell sets itself (`PWD`, `OLDPWD`, `SHLVL`,
+`_`) or one a [`.env` file](#environment-files) may not set because it changes
+how programs start (`PATH`, `ENV`, `BASH_ENV`, `LD_*`, and a few others).
+`exmd check FILE.env` finds every problem at once.
+
+**Starting a run.** One template, many runs:
+
+| You run | What happens |
+|---|---|
+| `exmd DOC --state RUN.env --from-state TEMPLATE.env` and `RUN.env` is new | The template is copied to `RUN.env` (folders are created) and used |
+| the same command again | `RUN.env` is used as it is; the footer says `continuing from RUN.env`. Nothing is overwritten |
+| the same command with `--force` | The template is copied over `RUN.env` again: the run starts over |
+| `exmd DOC --state RUN.env` and `RUN.env` exists | It is used as it is |
+| `exmd DOC --state RUN.env` and `RUN.env` is new | An error that says to pass `--from-state` |
+| `--from-state` or `--force` without `--state` | A usage error |
+
+Nothing is created until the viewer can open, so a launch that fails leaves no
+file behind. Without `--state` the run has no state file: blocks see your
+environment and `.env`, and anything they export is ignored with a warning.
+
+**What gets written.** When a block finishes, every variable it changed is
+written to the file, and only the **value** part of the line changes. Comments,
+blank lines, order, `export` prefixes, spacing and quote style stay as you wrote
+them. A value that needs it is quoted (a newline becomes `\n`). The file is read
+again before each write, so edits you make by hand while a run is open are kept.
+A block that fails still writes what it changed first.
+
+- **Only names in the file are kept.** A block that exports anything else is
+  ignored, and the footer says so (`block 4: exported NOT_LISTED is not in the
+  state file (ignored)`). The block itself still sees its own export.
+- **`unset` empties a variable.** `unset DEPLOY_ID` in bash, or
+  `del os.environ["DEPLOY_ID"]` in Python, rewrites the line as `DEPLOY_ID=`.
+  The line stays; remove it by hand if you want it gone. Later blocks see the
+  variable set but empty.
+- **A state variable beats everything else.** A name in the file replaces the
+  same name from your shell and from `.env`, even when its value is empty.
+- **If a write fails** (the file was deleted, or you left it half-edited) the
+  footer says so and the run goes on with the values in memory. The next
+  successful write includes everything that changed in the meantime.
+
+**`--set KEY=VALUE`** gives a variable a value at launch. With `--state` it is
+written into the file first: an existing line changes its value, a new name is
+added at the end of the file, and blocks may then export it. Without `--state`
+the value lasts for the run and is never written anywhere. A repeated name keeps
+its last value.
+
+Press **`r`** to read an edited state file again together with the document. A
+file that no longer parses stops the reload and says where.
 
 ### Environment files
 
@@ -173,10 +242,9 @@ curl -H "Authorization: $API_KEY" "https://example.com/$REGION"
 
 - **The file wins over your environment.** A `.env` variable replaces the same
   name in your shell, so what the file says is what blocks see.
-- **A global starts from the first of these that has it,** lowest to highest:
-  its frontmatter default, your environment, `./.env`, each `--env-file` in the
-  order given, then `--set` (SPEC.md §2.2). Later sources replace earlier ones,
-  and blocks can change the value afterwards as usual.
+- **Where a value comes from,** lowest to highest: your environment, `./.env`,
+  the [state file](#state-files), then `--set`. A later source replaces an
+  earlier one, and blocks can change a state variable afterwards as usual.
 - **Syntax:** `NAME=value`, an optional `export` prefix, `#` comments, and
   single (literal) or double (`\n \t \" \\` escapes) quotes. Values are single
   line and never expanded (`$HOME` stays `$HOME`). A malformed line stops exmd
@@ -185,25 +253,18 @@ curl -H "Authorization: $API_KEY" "https://example.com/$REGION"
   `PYTHONSTARTUP`, `PYTHONHOME`, `LD_*`, `DYLD_*` and a few others change how
   programs start, so a file in the working directory cannot set them; exmd
   ignores them and says so.
-- **More files with `--env-file`.** `--env-file PATH` may be repeated; every
-  file must exist and they load in the order given, on top of `./.env`. Unlike
-  `./.env`, the variables of an `--env-file` are **globals of the run**, even
-  when the document does not declare them: `--set` can change them and blocks can
-  export them. Naming `./.env` itself (`--env-file .env`) loads it as the
-  `./.env` file, even when loading is turned off.
-- **Opt out.** `--no-env-file` skips `./.env` and every `--env-file`. Set
-  `load_env_file: false` in `config.yaml`, or use the settings panel, to turn
-  `./.env` off by default. The two flags cannot be combined.
-- **Only the viewer loads them.** `check`, `list`, `globals` and `print` never
-  read the files. A missing `./.env` is fine and silent.
+- **Opt out.** `--no-env-file` skips `./.env`. Set `load_env_file: false` in
+  `config.yaml`, or use the settings panel, to turn it off by default.
+- **Only the viewer loads it.** `check`, `list`, `state` and `print` never read
+  the file. A missing `./.env` is fine and silent.
+- **Secrets belong here.** `.env` is for configuration that stays the same
+  between runs, secrets included. State files are shown and saved in plain text.
 
 The footer reports `loaded N variable(s) from .env` when the viewer opens, and the
 settings [Environment viewer](#environment-viewer) shows each variable and its
-fate. Values
-from the environment or a file are never saved with a session: a resumed session
-reads them again as they are now. A value a block changed is saved as usual.
-A `.env` file often holds secrets, so keep it out of version control. A block
-that prints a variable still puts its value in the block's saved output.
+fate. `.env` values are never saved with a session. A `.env` file often holds
+secrets, so keep it out of version control. A block that prints a variable still
+puts its value in the block's saved output.
 
 ### Environment viewer
 
@@ -212,28 +273,27 @@ open **Environment** in the settings panel. It lists two things:
 
 - **The `.env` file.** Every variable in it, sorted by name, with what happened
   to it: `loaded` (blocks see it), `overrides shell` (it replaced a value from
-  your environment), `sets global` (the document declares a global of that name,
-  so the file gives it its starting value), `overridden by FILE` or
-  `--set wins` (a later source replaced it), or `ignored` (a name like `PATH`
-  that a file may not set). When nothing was loaded it says why: no file, turned
-  off in settings, `--no-env-file`, or an empty file.
-- **The document's globals.** Each global with its current value and where it
-  came from: `default`, `from shell`, `from FILE` (an `--env-file`), `--set`,
-  `block N` (exported at runtime), `unset by block N`, `saved session`, or
-  `absent`. The list updates as blocks finish, even while the page is open.
+  your environment), `state wins` (a variable of the run has the same name and
+  beats it), or `ignored` (a name like `PATH` that a file may not set). When
+  nothing was loaded it says why: no file, turned off in settings,
+  `--no-env-file`, or an empty file.
+- **The state.** The run's variables, headed by the state file's name, each with
+  its current value and where it came from: `state file`, `--set`, `block N`
+  (exported at runtime) or `unset by block N`. The list updates as blocks
+  finish, even while the page is open. Without a state file it shows the
+  `--set` values, if any.
 
-`.env` values, and global values that came from your environment or a file, are
-**hidden by default** (shown as `••••••••`, whatever their
+`.env` values are **hidden by default** (shown as `••••••••`, whatever their
 length); press **`s`** to show or hide them all at once. They are hidden again
-whenever you reopen the page. The selected variable's whole value, wrapped, is
+whenever you reopen the page. State values are always shown, since a state file
+is not meant to hold secrets. The selected variable's whole value, wrapped, is
 shown at the bottom. **`j`/`k`** or the arrows move, **`c`** copies the selected
 value (the real value, even while hidden; the footer names the variable and
 never prints it), **Tab** goes back to the menu and **Esc** closes the panel.
 
-Other global values are not hidden, since blocks put them in their output anyway. The
-page shows what exmd loaded at startup, so turning `.env` loading on or off in
-settings adds a note that it applies next launch. Exports of names the document
-does not declare are ignored by the engine (SPEC.md §4.4) and are not listed.
+The page shows what exmd loaded at startup, so turning `.env` loading on or off
+in settings adds a note that it applies next launch. Exports of names that are
+not in the state file are ignored by the engine and are not listed.
 
 ### Output that arrives all at once
 
@@ -250,55 +310,51 @@ cannot see output that has not been written yet.
 
 ### Sessions
 
-Once you run a block, the TUI saves one session per document as you work: when
-a block starts, while its output streams, when it finishes, and when you quit.
-Opening a document and quitting without running anything leaves the saved
-session alone (the footer tells you when one exists). Resume it with:
+Once you run a block, the TUI saves one session per document and state file as
+you work: when a block starts, while its output streams, when it finishes, and
+when you quit. Opening a document and quitting without running anything leaves
+the saved session alone (the footer tells you when one exists). Resume it with
+the same `--state` you ran it with:
 
 ```sh
-exmd DOC --resume
+exmd DOC --state runs/today.env --resume
 ```
 
-`exmd --resume --list` shows saved sessions; `exmd DOC --resume --clear`
-discards one; `exmd --resume --prune` removes sessions that can no longer be
-resumed (unreadable files, or documents that no longer exist). A resumed session restores the harvested globals, each block's
-output and status, and the highlighted block. It does **not** restore a
-live process, the host environment, or the scroll position: a run that was
-still active comes back stopped, with its partial output kept and ready to
-re-run.
+A document run against two state files keeps two sessions. `exmd --resume --list`
+shows saved sessions and their state files; `exmd DOC [--state FILE] --resume
+--clear` discards one; `exmd --resume --prune` removes sessions that can no
+longer be resumed (unreadable files, or documents that no longer exist). A
+resumed session restores each block's output and status and the highlighted
+block. The **variables are not part of it**: they come from the state file as it
+is now, so values you edited while the viewer was closed are picked up. It does
+**not** restore a live process, the host environment, or the scroll position: a
+run that was still active comes back stopped, with its partial output kept and
+ready to re-run. Without `--state`, nothing but `--set` values is remembered
+between launches.
 
 **Editing a document is supported.** Executable blocks are identified by
 content, not by line number. Prose changes restore everything; unchanged blocks
 keep their output; a changed or new block starts fresh; and outputs produced
-after a changed block are kept but marked **stale**. Saved globals are kept as
-they were, even when a block that set them is edited; only names the document
-no longer declares are dropped. Press **`r`** in the TUI to reload an edited
-document without restarting, or relaunch with `--resume`.
+after a changed block are kept but marked **stale**. Press **`r`** in the TUI to
+reload an edited document without restarting, or relaunch with `--resume`.
 
 Snapshots live in `$XDG_CONFIG_HOME/exmd/sessions/` (or
-`~/.config/exmd/sessions/`), readable only by you. They hold globals —
-including `--set` values — and block output, so they can contain secrets.
-Pass `--no-session` to work without saving, or turn saving off for good with
-`save_sessions: false` in `config.yaml`. They are refused when `--set` overrides differ,
-when the snapshot is malformed, or when it uses the older v1 format — in each
-case the error says how to recover.
+`~/.config/exmd/sessions/`), readable only by you. They hold block output,
+which can contain secrets. Pass `--no-session` to work without saving, or turn
+saving off for good with `save_sessions: false` in `config.yaml`. A snapshot in
+an older format or one that is malformed is refused, and the error says how to
+recover (`exmd --resume --prune` removes it).
 
-This is tool-level UX, not a new execution semantic: saved globals are replayed
-into a fresh run through the §4 state rules, so no shell, working directory,
-function, or import survives a resume (SPEC.md §4.5, §9).
+No shell, working directory, function, or import survives a resume: every block
+starts in a fresh process with the variables from the state file.
 
 Headings that don't already start with a number are numbered automatically in
 both the viewer and `exmd print` — `1.`, `1.1.`, and so on. A document whose
 headings already carry numbers (like `demo.md`) is displayed exactly as
 written.
 
-Because the spec mandates no particular interface, nothing prevents other conforming
-runners from executing runbooks headless (CI, pipelines) — the reference tool simply
-optimizes for human use.
-
 ## Docs
 
-- [`SPEC.md`](SPEC.md) — the specification (start here for format and semantics)
 - [`docs/cli-design-principles.md`](docs/cli-design-principles.md) —
   CLI design principles shaping the tool's UX
 - [`docs/releasing.md`](docs/releasing.md) — how to build and publish a GitHub release

@@ -4,18 +4,18 @@ import (
 	"testing"
 )
 
-func TestComposeMasksDeclaredAndAppendsGlobals(t *testing.T) {
+func TestComposeMasksManagedAndAppendsVars(t *testing.T) {
 	host := []string{
 		"PATH=/bin",
 		"SHADOWED=from-host",
 		"OTHER=kept",
 		"OTHER=dup", // first occurrence wins
 	}
-	declared := map[string]struct{}{"SHADOWED": {}, "G1": {}}
-	globals := map[string]string{"SHADOWED": "from-global", "G1": "v1"}
+	managed := map[string]struct{}{"SHADOWED": {}, "G1": {}}
+	vars := map[string]string{"SHADOWED": "from-state", "G1": "v1"}
 
-	got := compose(host, declared, globals)
-	want := []string{"PATH=/bin", "OTHER=kept", "G1=v1", "SHADOWED=from-global"}
+	got := compose(host, managed, vars)
+	want := []string{"PATH=/bin", "OTHER=kept", "G1=v1", "SHADOWED=from-state"}
 	if len(got) != len(want) {
 		t.Fatalf("compose = %v, want %v", got, want)
 	}
@@ -28,9 +28,9 @@ func TestComposeMasksDeclaredAndAppendsGlobals(t *testing.T) {
 			t.Fatalf("compose missing %q; got %v", kv, got)
 		}
 	}
-	// Globals must come after host entries so they win.
-	if got[len(got)-1] != "SHADOWED=from-global" {
-		t.Fatalf("globals not appended last: %v", got)
+	// The run's variables must come after host entries so they win.
+	if got[len(got)-1] != "SHADOWED=from-state" {
+		t.Fatalf("variables not appended last: %v", got)
 	}
 }
 

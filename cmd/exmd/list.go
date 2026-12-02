@@ -9,7 +9,7 @@ import (
 	"github.com/michaelishri/exmd/internal/termsafe"
 )
 
-// cmdList enumerates the document's executable blocks (SPEC.md §3).
+// cmdList enumerates the document's executable blocks.
 func cmdList(args []string) int {
 	args, help := extractHelp(args)
 	if help {

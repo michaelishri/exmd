@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -38,11 +39,10 @@ type envRow struct {
 	name   string
 	value  string
 	secret bool   // a .env value: hidden until the reader asks
-	absent bool   // a declared global with no value
-	label  string // status (.env) or origin (globals), right-aligned
+	label  string // status (.env) or origin (state), right-aligned
 }
 
-// envRows builds the page from the startup report and the live globals. It
+// envRows builds the page from the startup report and the live variables. It
 // is cheap and runs on every render, so the page follows each finished block.
 func (m Model) envRows() []envRow {
 	var rows []envRow
@@ -59,7 +59,7 @@ func (m Model) envRows() []envRow {
 	switch {
 	case m.settings.envFile && r.PrefOff:
 		rows = append(rows, envRow{kind: envRowNote, text: "now on — applies next launch"})
-	case !m.settings.envFile && !r.PrefOff && !r.Explicit && len(r.Entries) > 0:
+	case !m.settings.envFile && !r.PrefOff && len(r.Entries) > 0:
 		rows = append(rows, envRow{kind: envRowNote, text: "now off — applies next launch"})
 	}
 	entries := append([]dotenv.Report(nil), r.Entries...)
@@ -71,49 +71,38 @@ func (m Model) envRows() []envRow {
 		})
 	}
 
-	rows = append(rows, envRow{kind: envRowBlank}, envRow{kind: envRowHeader, text: "Globals"})
-	names := make([]string, 0, len(m.doc.Globals))
-	for name := range m.doc.Globals {
+	header = "Variables"
+	if m.statePath != "" {
+		header = "State: " + filepath.Base(m.statePath)
+	}
+	rows = append(rows, envRow{kind: envRowBlank}, envRow{kind: envRowHeader, text: header})
+	names := make([]string, 0, len(m.track.values))
+	for name := range m.track.values {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	if len(names) == 0 {
-		rows = append(rows, envRow{kind: envRowNote, text: "the document declares no globals"})
+		note := "no variables: exports are ignored (give --state to keep them)"
+		if m.statePath != "" {
+			note = "the state file has no variables"
+		}
+		rows = append(rows, envRow{kind: envRowNote, text: note})
 	}
 	for _, name := range names {
-		v, present := m.track.values[name]
-		src := m.track.src[name]
-		// A value that came from the environment can be a secret, so it is
-		// hidden like a .env value until the reader asks.
-		row := envRow{kind: envRowVar, name: name, value: v, absent: !present,
-			secret: present && src.kind == originEnv}
-		switch {
-		case present:
-			row.label = src.String()
-		case src.kind == originUnset:
-			row.label = src.String()
-		default:
-			row.label = "absent"
-		}
-		rows = append(rows, row)
+		rows = append(rows, envRow{kind: envRowVar, name: name, value: m.track.values[name],
+			label: m.track.src[name].String()})
 	}
 	return rows
 }
 
 // envStatus says what blocks see for one .env entry. The file beats the shell;
-// a later --env-file or --set beats the file (SPEC.md §2.2).
+// a variable of the run (from the state file or --set) beats the file.
 func (m Model) envStatus(e dotenv.Report) string {
 	if e.Status == dotenv.StatusBlocked {
 		return "ignored"
 	}
-	if _, declared := m.doc.Globals[e.Name]; declared {
-		if _, set := m.overrides[e.Name]; set {
-			return "--set wins"
-		}
-		if seed, ok := m.doc.EnvSeeds[e.Name]; ok && seed.Source != m.envReport.Source {
-			return "overridden by " + seed.Source
-		}
-		return "sets global"
+	if _, managed := m.track.values[e.Name]; managed {
+		return "state wins"
 	}
 	if e.Status == dotenv.StatusOverrides {
 		return "overrides shell"
@@ -177,8 +166,6 @@ func envCell(s string) string {
 // envValueText is how a row's value reads on screen.
 func (m Model) envValueText(r envRow) string {
 	switch {
-	case r.absent:
-		return "–"
 	case r.value == "":
 		return "(empty)"
 	case r.secret && !m.settings.envShow:
@@ -273,8 +260,6 @@ func (m Model) renderEnvPage(rows []string, width int, base, title, selected lip
 func (m Model) envDetailLines(r envRow, width int) []string {
 	const maxLines = 3
 	switch {
-	case r.absent:
-		return []string{"(not set)"}
 	case r.value == "":
 		return []string{"(empty)"}
 	case r.secret && !m.settings.envShow:

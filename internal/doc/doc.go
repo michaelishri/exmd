@@ -2,16 +2,15 @@ package doc
 
 import "path/filepath"
 
-// BlockAttribute is a `key=value` attribute from a fence info string
-// (SPEC.md §3.1). The spec defines none; they are hints for the runner and
-// never change execution.
+// BlockAttribute is a `key=value` attribute from a fence info string. They
+// are hints for the viewer and never change execution.
 type BlockAttribute struct {
 	Key       string
 	Value     string
 	Malformed bool // token did not have a key=value shape
 }
 
-// Block is one executable fenced code block (SPEC.md §3).
+// Block is one executable fenced code block.
 type Block struct {
 	Index    int // 1-based among executable blocks, in document order
 	Lang     string
@@ -32,13 +31,11 @@ type Heading struct {
 	EndLine int // 1-based last source line: the underline of a setext heading
 }
 
-// Document is a parsed, validated document (SPEC.md §2).
+// Document is a parsed, validated document.
 type Document struct {
-	Path      string
-	Dir       string
-	Title     string
-	IsRunbook bool
-	TypeValue string // `type` exactly as written ("" when absent)
+	Path  string
+	Dir   string
+	Title string
 
 	// Source is the BOM-stripped, newline-normalized source text; line
 	// numbers are unchanged. BodyLine is the 1-based first line after the
@@ -46,19 +43,11 @@ type Document struct {
 	Source   []byte
 	BodyLine int
 
-	// Globals holds the declared globals (SPEC.md §2.2). A nil pointer is a
-	// bare key: declared, starts absent.
-	Globals map[string]*string
-
-	// EnvSeeds holds the starting values environment layers gave globals
-	// (see ApplyEnv); it is empty until a launcher applies them.
-	EnvSeeds map[string]EnvSeed
-
 	Blocks   []*Block
 	Headings []*Heading
 }
 
-// Result pairs the parsed document with collect-all diagnostics (SPEC.md §2.3).
+// Result pairs the parsed document with collect-all diagnostics.
 type Result struct {
 	Doc         *Document
 	Diagnostics []Diagnostic

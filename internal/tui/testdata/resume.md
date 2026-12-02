@@ -1,8 +1,3 @@
----
-type: runbook
-globals: {GREETING, TOKEN: "default"}
----
-
 ## one
 
 ```bash exec

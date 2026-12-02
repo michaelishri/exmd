@@ -16,9 +16,18 @@ import (
 
 const resumeFixture = "testdata/resume.md"
 
-func resumeViewer(t *testing.T, overrides map[string]string) Model {
+// resumeViewer opens the resume fixture without a state file; sets are --set
+// values.
+func resumeViewer(t *testing.T, sets map[string]string) Model {
 	t.Helper()
-	return newViewerFromDoc(t, 120, 40, resumeFixture, overrides)
+	return newViewerFromDoc(t, 120, 40, resumeFixture, sets)
+}
+
+// resumeStateViewer opens the resume fixture against a state file holding
+// resumeState, and returns the file's path too.
+func resumeStateViewer(t *testing.T) (Model, string) {
+	t.Helper()
+	return withState(t, resumeViewer(t, nil), resumeState)
 }
 
 func runBlockAt(t *testing.T, m Model, index int) Model {
@@ -28,9 +37,9 @@ func runBlockAt(t *testing.T, m Model, index int) Model {
 	return pump(t, mm.(Model), cmd)
 }
 
-func savedSnapshot(t *testing.T) *session.Snapshot {
+func savedSnapshot(t *testing.T, statePath string) *session.Snapshot {
 	t.Helper()
-	s, err := session.Load(resumeFixture)
+	s, err := session.Load(resumeFixture, statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,19 +52,23 @@ func savedSnapshot(t *testing.T) *session.Snapshot {
 func TestSessionAutoSavedThenRestored(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-	m := resumeViewer(t, nil)
+	m, statePath := resumeStateViewer(t)
 	m = runBlockAt(t, m, 0)
 	if st := m.inline[0]; !st.done || st.err != nil {
 		t.Fatalf("block 0 did not finish: %+v", st)
 	}
 
 	// A completed run saves immediately — no explicit save call needed.
-	s := savedSnapshot(t)
+	s := savedSnapshot(t, statePath)
 	if s.Next != 1 {
 		t.Fatalf("saved cursor = %d", s.Next)
 	}
-	if s.Globals["GREETING"] != "hello from one" {
-		t.Fatalf("saved globals = %+v", s.Globals)
+	if s.StatePath != statePath {
+		t.Fatalf("saved state path = %q, want %q", s.StatePath, statePath)
+	}
+	// The value lives in the state file; the snapshot does not hold it.
+	if got := readFile(t, statePath); got != "GREETING=hello from one\nTOKEN=default\n" {
+		t.Fatalf("state file = %q", got)
 	}
 	if len(s.Blocks) != 1 || !s.Blocks[0].Done || !strings.Contains(strings.Join(s.Blocks[0].Lines, "\n"), "one done") {
 		t.Fatalf("saved output = %+v", s.Blocks)
@@ -68,10 +81,10 @@ func TestSessionAutoSavedThenRestored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Validate(res.Doc, nil); err != nil {
+	if err := s.Validate(res.Doc); err != nil {
 		t.Fatalf("fresh snapshot did not validate: %v", err)
 	}
-	restored := NewWithSnapshot(res, nil, s)
+	restored := withStateAt(t, NewWithSnapshot(res, nil, s), statePath)
 	mm, _ := restored.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	restored = mm.(Model)
 	if restored.blockSel != 0 {
@@ -81,11 +94,12 @@ func TestSessionAutoSavedThenRestored(t *testing.T) {
 		t.Fatalf("restored output missing: %+v", restored.inline[0])
 	}
 
-	// A dependent block sees the harvested global without re-running block 0.
+	// A dependent block sees the value from the state file without
+	// re-running block 0.
 	restored = runBlockAt(t, restored, 1)
 	joined := strings.Join(restored.inline[1].lines, "\n")
-	if !strings.Contains(joined, "two sees [hello from one]") {
-		t.Fatalf("restored globals not carried: %q", joined)
+	if !strings.Contains(joined, "two sees [hello from one] [default]") {
+		t.Fatalf("restored variables not carried: %q", joined)
 	}
 	if !strings.Contains(strings.Join(restored.inline[0].lines, "\n"), "one done") {
 		t.Fatal("re-running a block lost earlier output")
@@ -98,7 +112,7 @@ func TestRestoredActiveRunIsMarkedStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.New(res.Doc, nil)
+	s, err := session.New(res.Doc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +155,7 @@ func TestQuitFinalizesActiveRun(t *testing.T) {
 	if st.active || !st.done {
 		t.Fatalf("active run not finalized on quit: %+v", st)
 	}
-	s := savedSnapshot(t)
+	s := savedSnapshot(t, "")
 	if len(s.Blocks) != 1 || s.Blocks[0].Active || !strings.Contains(strings.Join(s.Blocks[0].Lines, "\n"), "partial output") {
 		t.Fatalf("final snapshot lost partial output: %+v", s.Blocks)
 	}
@@ -153,7 +167,7 @@ func TestCursorMovementIsSaved(t *testing.T) {
 	m.sessionStarted = true  // a block has run
 	m.lastSave = time.Time{} // force the throttled write to happen now
 	m.selectBlock(1)
-	s := savedSnapshot(t)
+	s := savedSnapshot(t, "")
 	if s.BlockSel != 1 {
 		t.Fatalf("saved selection = %d, want 1", s.BlockSel)
 	}
@@ -162,7 +176,7 @@ func TestCursorMovementIsSaved(t *testing.T) {
 func TestSaveFailureIsReported(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	prev := writeSession
-	writeSession = func(string, *session.Snapshot) error { return errors.New("disk full") }
+	writeSession = func(*session.Snapshot) error { return errors.New("disk full") }
 	t.Cleanup(func() { writeSession = prev })
 
 	m := resumeViewer(t, nil)
@@ -175,7 +189,7 @@ func TestSaveFailureIsReported(t *testing.T) {
 
 func TestSnapshotPathUsesDocumentDirectory(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path, err := session.Path(filepath.Join("testdata", "resume.md"))
+	path, err := session.Path(filepath.Join("testdata", "resume.md"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,9 +14,9 @@ import (
 
 // Load reads and parses the document at path.
 //
-// I/O failures return an error. Every specification-level problem is
-// reported as a diagnostic on the returned Result so that consumers can show
-// all diagnostics at once (SPEC.md §2.3).
+// I/O failures return an error. Every problem with the document is reported
+// as a diagnostic on the returned Result so that consumers can show all
+// diagnostics at once.
 func Load(path string) (*Result, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -31,10 +31,9 @@ func Load(path string) (*Result, error) {
 	}
 
 	d := &Document{
-		Path:    path,
-		Dir:     dir,
-		Globals: map[string]*string{},
-		Source:  src,
+		Path:   path,
+		Dir:    dir,
+		Source: src,
 	}
 	res := &Result{Doc: d}
 
@@ -42,21 +41,20 @@ func Load(path string) (*Result, error) {
 	d.BodyLine = bodyLine
 	switch {
 	case openLine == 0:
-		// No frontmatter: the document cannot be a runbook (SPEC.md §2.1).
-		res.add(newDiag(SeverityError, 0, "not a runbook: frontmatter is missing (expected `---`, `type: runbook`, `---` at the top of the file)"))
+		// No frontmatter: it is optional.
+		collect(masked, indexLines(src), d, res)
 	case !closed:
 		res.add(newDiag(SeverityError, openLine, "frontmatter is not closed (expected a closing `---` line)"))
 	default:
-		if parseFrontmatter(yamlSrc, openLine, d, res) && d.IsRunbook {
-			collect(masked, indexLines(src), d, res)
-		}
+		parseFrontmatter(yamlSrc, openLine, d, res)
+		collect(masked, indexLines(src), d, res)
 	}
 	return res, nil
 }
 
-// collect walks the Markdown AST and gathers headings plus — for runbooks —
-// executable blocks, in document order (SPEC.md §3.1: blocks inside list
-// items still execute in document order).
+// collect walks the Markdown AST and gathers headings and executable blocks,
+// in document order. Blocks inside list items still execute in document
+// order.
 func collect(src []byte, starts []int, d *Document, res *Result) {
 	parsed := goldmark.New().Parser().Parse(text.NewReader(src))
 

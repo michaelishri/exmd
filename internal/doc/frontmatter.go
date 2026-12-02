@@ -5,14 +5,11 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
 
 	"go.yaml.in/yaml/v4"
 )
 
-var globalNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// splitFrontmatter detects the frontmatter block of src (SPEC.md §2.1).
+// splitFrontmatter detects the frontmatter block of src.
 //
 // It returns the raw YAML between the `---` markers, the 1-based line of the
 // opening marker (0 when there is no frontmatter), whether a closing marker
@@ -62,60 +59,38 @@ func splitFrontmatter(src []byte) (yamlSrc []byte, openLine int, closed bool, bo
 	return nil, openLine, false, 1, masked
 }
 
-// parseFrontmatter validates the frontmatter YAML and fills in d. It reports
-// whether the YAML parsed well enough to trust `type` (SPEC.md §2.1).
-func parseFrontmatter(yamlSrc []byte, openLine int, d *Document, res *Result) (trusted bool) {
+// parseFrontmatter reads the frontmatter YAML into d. Only `title` means
+// anything; every other key is ignored, because frontmatter routinely
+// carries site metadata (layout, tags, ...) that must not get in the way.
+func parseFrontmatter(yamlSrc []byte, openLine int, d *Document, res *Result) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(yamlSrc, &root); err != nil {
 		line, msg := yamlError(err.Error(), openLine)
 		res.add(newDiag(SeverityError, line, "invalid frontmatter YAML: "+msg))
-		return false
+		return
 	}
 	if root.Kind == yaml.DocumentNode {
 		if len(root.Content) == 0 {
-			return true
+			return
 		}
 		root = *root.Content[0]
 	}
 	if root.Kind == 0 || (root.Kind == yaml.ScalarNode && root.Tag == "!!null") {
-		return true
+		return
 	}
 	if root.Kind != yaml.MappingNode {
 		res.add(newDiag(SeverityError, nodeLine(&root, openLine), "frontmatter must be a YAML mapping"))
-		return false
+		return
 	}
-
-	var unknown []string
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		key, val := root.Content[i], root.Content[i+1]
-		switch key.Value {
-		case "type":
-			parseType(val, d, res, openLine)
-		case "title":
-			if value, ok := scalarValue(val, "title", openLine, res); ok {
-				d.Title = value
-			}
-		case "spec":
-			parseSpec(val, d, res, openLine)
-		case "globals":
-			parseGlobals(val, d, res, openLine)
-		default:
-			unknown = append(unknown, key.Value)
+		if key.Value != "title" {
+			continue
+		}
+		if value, ok := scalarValue(val, "title", openLine, res); ok {
+			d.Title = value
 		}
 	}
-	if len(unknown) > 0 {
-		res.add(newDiag(SeverityWarning, nodeLine(&root, openLine), fmt.Sprintf("unknown frontmatter key(s): %s (ignored)", strings.Join(unknown, ", "))))
-	}
-
-	d.IsRunbook = d.TypeValue == "runbook"
-	if !d.IsRunbook {
-		msg := "not a runbook: frontmatter is missing `type: runbook`"
-		if d.TypeValue != "" {
-			msg = fmt.Sprintf("not a runbook: `type` is `%s`, expected `runbook`", d.TypeValue)
-		}
-		res.add(newDiag(SeverityError, openLine, msg))
-	}
-	return true
 }
 
 // scalarValue reads a string frontmatter value. It reports an error for a
@@ -130,74 +105,6 @@ func scalarValue(val *yaml.Node, name string, openLine int, res *Result) (string
 		return "", false
 	}
 	return val.Value, true
-}
-
-func parseType(val *yaml.Node, d *Document, res *Result, openLine int) {
-	if value, ok := scalarValue(val, "type", openLine, res); ok {
-		d.TypeValue = value
-	}
-}
-
-func parseSpec(val *yaml.Node, d *Document, res *Result, openLine int) {
-	invalid := "frontmatter `spec` must be an integer"
-	switch {
-	case val.Kind == yaml.ScalarNode && val.Tag == "!!null":
-		return
-	case val.Kind != yaml.ScalarNode:
-		res.add(newDiag(SeverityError, nodeLine(val, openLine), invalid))
-		return
-	default:
-		var v int
-		if err := val.Decode(&v); err != nil {
-			res.add(newDiag(SeverityError, nodeLine(val, openLine), invalid))
-			return
-		}
-		if v != 1 {
-			res.add(newDiag(SeverityError, nodeLine(val, openLine), fmt.Sprintf("unsupported spec version %d (this runner implements version 1)", v)))
-		}
-	}
-}
-
-// parseGlobals validates `globals` (SPEC.md §2.2): a mapping of names to
-// scalar values, where a null value (or bare key) declares a global that
-// starts absent.
-func parseGlobals(val *yaml.Node, d *Document, res *Result, openLine int) {
-	switch {
-	case val.Kind == yaml.ScalarNode && val.Tag == "!!null":
-		return
-	case val.Kind != yaml.MappingNode:
-		res.add(newDiag(SeverityError, nodeLine(val, openLine), "`globals` must be a mapping (block or flow style); for a one-line list use the flow form, e.g. globals: {JOB_ID, AUTHOR: \"Michael\"}"))
-		return
-	}
-
-	seen := map[string]int{}
-	for i := 0; i+1 < len(val.Content); i += 2 {
-		key, v := val.Content[i], val.Content[i+1]
-		name := key.Value
-		if !globalNameRE.MatchString(name) {
-			res.add(newDiag(SeverityError, nodeLine(key, openLine), fmt.Sprintf("invalid global name `%s` (must match [A-Za-z_][A-Za-z0-9_]*)", name)))
-			continue
-		}
-		if line, dup := seen[name]; dup {
-			res.add(newDiag(SeverityError, nodeLine(key, openLine), fmt.Sprintf("duplicate global `%s` (first declared at line %d)", name, line)))
-			continue
-		}
-		seen[name] = nodeLine(key, openLine)
-
-		if v.Kind != yaml.ScalarNode {
-			res.add(newDiag(SeverityError, nodeLine(v, openLine), fmt.Sprintf("`globals` value for `%s` must be a scalar", name)))
-			continue
-		}
-		if v.Tag == "!!null" {
-			d.Globals[name] = nil // bare key: declared, starts absent
-			continue
-		}
-		value := v.Value
-		if v.Tag == "!!bool" {
-			value = strings.ToLower(value)
-		}
-		d.Globals[name] = &value
-	}
 }
 
 // nodeLine converts a yaml.Node line (1-based within the YAML content) to a

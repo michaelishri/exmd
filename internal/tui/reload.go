@@ -7,8 +7,8 @@ import (
 	"github.com/michaelishri/exmd/internal/session"
 )
 
-// reloadDocument re-reads the document from disk and replays the current
-// session against it. Executable blocks are matched by content key: unchanged
+// reloadDocument re-reads the document and the state file from disk and
+// replays the current session against them. Executable blocks are matched by content key: unchanged
 // runs keep their output, changed runs start fresh, and outputs that depended
 // on changed state are marked stale.
 func (m *Model) reloadDocument() {
@@ -22,7 +22,7 @@ func (m *Model) reloadDocument() {
 		return
 	}
 	// Pre-flight runs again: a script or interpreter may have gone away
-	// since the document was opened (SPEC.md §5.3).
+	// since the document was opened.
 	res.Preflight()
 	if res.HasErrors() {
 		errs, _ := res.Counts()
@@ -30,7 +30,6 @@ func (m *Model) reloadDocument() {
 		return
 	}
 	res.Sort()
-	res.Doc.ApplyEnv(m.envLayers)
 
 	// Remember the heading the reader was on; outline indices shift when a
 	// document changes, so restore it by label after the rebuild.
@@ -46,8 +45,15 @@ func (m *Model) reloadDocument() {
 		m.flash = "reload failed: no session to replay"
 		return
 	}
-	plan, err := m.snap.Plan(res.Doc, m.overrides)
+	plan, err := m.snap.Plan(res.Doc)
 	if err != nil {
+		m.flash = "reload failed: " + err.Error()
+		return
+	}
+
+	// The state file may have been edited since the run began: its variables
+	// are read again, and a file that no longer parses stops the reload.
+	if err := m.rereadState(); err != nil {
 		m.flash = "reload failed: " + err.Error()
 		return
 	}
@@ -89,6 +95,9 @@ func (m *Model) reloadDocument() {
 
 	summary := fmt.Sprintf("reloaded — %d changed block(s), %d stale output(s)",
 		len(plan.Changed), len(plan.Stale))
+	if m.statePath != "" {
+		summary += ", state file re-read"
+	}
 	if interrupted > 0 {
 		summary += fmt.Sprintf(", %d interrupted run(s) stopped", interrupted)
 	}

@@ -109,11 +109,7 @@ func TestCopyURLCycles(t *testing.T) {
 }
 
 func TestCopyURLSingleFlash(t *testing.T) {
-	src := `---
-type: runbook
----
-
-## Link
+	src := `## Link
 
 ` + "```bash exec\necho https://only.test/x\n```\n"
 	path := filepath.Join(t.TempDir(), "one-url.md")

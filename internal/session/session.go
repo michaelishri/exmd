@@ -1,9 +1,10 @@
-// Package session stores resumable tool-level snapshots of a runbook viewer.
+// Package session stores resumable snapshots of the viewer.
 //
-// A snapshot is not a persistent shell: it records only legal §4 state (the
-// declared globals and the block cursor) plus the TUI's own output boxes and
-// selection. Resuming replays that state into a fresh exec.Session, so no live
-// process, working directory, function, or import survives (SPEC.md §4.5, §9).
+// A snapshot is not a persistent shell: it records the block cursor plus the
+// viewer's own output boxes and selection. It holds no variable values; those
+// live in the run's state file. Resuming starts a fresh exec.Session at the
+// saved cursor, so no live process, working directory, function, or import
+// survives.
 package session
 
 import (
@@ -22,22 +23,19 @@ import (
 
 	"github.com/michaelishri/exmd/internal/config"
 	"github.com/michaelishri/exmd/internal/doc"
-	"github.com/michaelishri/exmd/internal/exec"
 )
 
 // FormatVersion is the on-disk snapshot format. Unknown versions are refused
 // rather than interpreted.
-const FormatVersion = 2
+const FormatVersion = 3
 
 // Snapshot is one saved viewer session. Files are keyed by the absolute
-// document path, so there is a single latest snapshot per document.
+// document path and the absolute state file path (when there is one), so a
+// document run against two state files keeps two sessions.
 type Snapshot struct {
-	Version   int               `yaml:"version"`
-	DocPath   string            `yaml:"doc_path"`
-	Overrides map[string]string `yaml:"overrides,omitempty"`
-
-	Globals map[string]string `yaml:"globals,omitempty"`
-	Absent  []string          `yaml:"absent,omitempty"`
+	Version   int    `yaml:"version"`
+	DocPath   string `yaml:"doc_path"`
+	StatePath string `yaml:"state_path,omitempty"`
 
 	Next        int             `yaml:"next"`
 	BlockSel    int             `yaml:"block_sel"`
@@ -63,18 +61,16 @@ type BlockSnapshot struct {
 	Stale   bool     `yaml:"stale,omitempty"`
 }
 
-// RunSnapshot is one completed execution, recorded in execution order. After
-// holds the §4 state observed immediately after that run, so a modified
-// document can tell which outputs came after a changed block.
+// RunSnapshot is one completed execution, recorded in execution order, so a
+// modified document can tell which outputs came after a changed block.
 type RunSnapshot struct {
-	Key   string            `yaml:"key"`
-	After exec.SessionState `yaml:"after"`
+	Key string `yaml:"key"`
 }
 
 // RestorePlan is the result of matching a snapshot against a possibly edited
 // document. It is built by Snapshot.Plan and applied by the TUI.
 type RestorePlan struct {
-	State    exec.SessionState
+	Next     int // index of the next block to run
 	Blocks   map[int]BlockRestore
 	BlockSel int
 	Changed  []string
@@ -102,18 +98,26 @@ func Dir() (string, error) {
 	return filepath.Join(base, "sessions"), nil
 }
 
-// Path returns the snapshot file for a document.
-func Path(docPath string) (string, error) {
+// Path returns the snapshot file for a document and its state file; statePath
+// is empty when the run has none.
+func Path(docPath, statePath string) (string, error) {
 	abs, err := filepath.Abs(docPath)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(abs))
+	absState, err := absOrEmpty(statePath)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	writePart(h, []byte(abs))
+	writePart(h, []byte(absState))
+	sum := h.Sum(nil)
 	dir, err := Dir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, hex.EncodeToString(sum[:])+".yaml"), nil
+	return filepath.Join(dir, hex.EncodeToString(sum)+".yaml"), nil
 }
 
 // writePart length-prefixes a chunk so distinct inputs cannot collide.
@@ -124,40 +128,39 @@ func writePart(w io.Writer, data []byte) {
 	_, _ = w.Write(data)
 }
 
-// New builds an initial snapshot for a document and its launch overrides.
-func New(d *doc.Document, overrides map[string]string) (*Snapshot, error) {
+// absOrEmpty makes a path absolute; an empty path stays empty.
+func absOrEmpty(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	return filepath.Abs(path)
+}
+
+// New builds an initial snapshot for a document and its state file (empty
+// when the run has none).
+func New(d *doc.Document, statePath string) (*Snapshot, error) {
 	abs, err := filepath.Abs(d.Path)
 	if err != nil {
 		return nil, err
 	}
-	keys := BlockKeys(d)
-	present, diags := d.ResolveGlobals(overrides)
-	for _, dg := range diags {
-		if dg.Severity == doc.SeverityError {
-			return nil, fmt.Errorf("launch-time overrides: %s", dg.Message)
-		}
+	absState, err := absOrEmpty(statePath)
+	if err != nil {
+		return nil, err
 	}
-	s := &Snapshot{
+	return &Snapshot{
 		Version:   FormatVersion,
 		DocPath:   abs,
-		Overrides: cloneMap(overrides),
-		Globals:   present,
+		StatePath: absState,
 		BlockSel:  -1,
-		Keys:      keys,
+		Keys:      BlockKeys(d),
 		UpdatedAt: time.Now().UTC(),
-	}
-	for name := range d.Globals {
-		if _, ok := present[name]; !ok {
-			s.Absent = append(s.Absent, name)
-		}
-	}
-	sort.Strings(s.Absent)
-	return s, nil
+	}, nil
 }
 
-// Load reads the snapshot for a document. A missing file is not an error.
-func Load(docPath string) (*Snapshot, error) {
-	path, err := Path(docPath)
+// Load reads the snapshot for a document and state file. A missing file is
+// not an error.
+func Load(docPath, statePath string) (*Snapshot, error) {
+	path, err := Path(docPath, statePath)
 	if err != nil {
 		return nil, err
 	}
@@ -184,8 +187,8 @@ func decode(data []byte, path string) (*Snapshot, error) {
 
 // Save writes a snapshot atomically: a temporary file in the same directory
 // is renamed into place, so a crash cannot leave a half-written snapshot.
-func Save(docPath string, s *Snapshot) error {
-	path, err := Path(docPath)
+func Save(s *Snapshot) error {
+	path, err := Path(s.DocPath, s.StatePath)
 	if err != nil {
 		return err
 	}
@@ -217,9 +220,10 @@ func Save(docPath string, s *Snapshot) error {
 	return os.Rename(tmpName, path)
 }
 
-// Delete removes a document's snapshot. Deleting a missing one is a no-op.
-func Delete(docPath string) error {
-	path, err := Path(docPath)
+// Delete removes the snapshot of a document and state file. Deleting a
+// missing one is a no-op.
+func Delete(docPath, statePath string) error {
+	path, err := Path(docPath, statePath)
 	if err != nil {
 		return err
 	}
@@ -231,8 +235,8 @@ func Delete(docPath string) error {
 }
 
 // ensureDir creates the snapshot directory private to the user. Snapshots
-// hold globals and block output, which can include secrets, so an existing
-// directory with wider permissions is tightened too.
+// hold block output, which can include secrets, so an existing directory
+// with wider permissions is tightened too.
 func ensureDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -318,7 +322,7 @@ func Prune() ([]Entry, error) {
 
 // Validate checks that a snapshot can be safely replayed against the current
 // document. Errors include the action the user can take to recover.
-func (s *Snapshot) Validate(d *doc.Document, overrides map[string]string) error {
+func (s *Snapshot) Validate(d *doc.Document) error {
 	hint := "clear it with `exmd DOC --resume --clear` and start a new session"
 	if s.Version != FormatVersion {
 		return fmt.Errorf("unsupported snapshot version %d (expected %d); %s", s.Version, FormatVersion, hint)
@@ -331,67 +335,8 @@ func (s *Snapshot) Validate(d *doc.Document, overrides map[string]string) error 
 		return fmt.Errorf("snapshot belongs to another document (%s); %s", s.DocPath, hint)
 	}
 	// Edited executable blocks are matched by content key and rolled back
-	// by Plan instead of rejecting the whole snapshot.
-	if !sameMap(s.Overrides, overrides) {
-		return fmt.Errorf("--set overrides differ from the saved session; replay them or clear the snapshot with `exmd DOC --resume --clear`")
-	}
-	if err := exec.ValidateState(d, filterState(d, s.State())); err != nil {
-		return fmt.Errorf("saved state is invalid: %w; %s", err, hint)
-	}
-	// Block indices and selection are informational in v2: documents can
-	// shrink or be reordered, and Plan remaps selection by content key.
+	// by Plan instead of rejecting the whole snapshot. Block indices and
+	// selection are informational: documents can shrink or be reordered, and
+	// Plan remaps selection by content key.
 	return nil
-}
-
-// DropEnvSeeds removes every global that still holds the value the
-// environment gave it, from the snapshot and its run checkpoints. Those values
-// can be secrets from a .env file, so they are never written to disk; a resume
-// reads them from the environment again.
-func (s *Snapshot) DropEnvSeeds(d *doc.Document) {
-	if len(d.EnvSeeds) == 0 {
-		return
-	}
-	drop := func(globals map[string]string) {
-		for name, value := range globals {
-			if d.EnvSeeded(name, value) {
-				delete(globals, name)
-			}
-		}
-	}
-	drop(s.Globals)
-	for i := range s.Runs {
-		drop(s.Runs[i].After.Globals)
-	}
-}
-
-// State converts the saved globals and cursor into exec state.
-func (s *Snapshot) State() exec.SessionState {
-	return exec.SessionState{
-		Globals: cloneMap(s.Globals),
-		Absent:  append([]string(nil), s.Absent...),
-		Next:    s.Next,
-	}
-}
-
-func cloneMap(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
-}
-
-func sameMap(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if other, ok := b[k]; !ok || other != v {
-			return false
-		}
-	}
-	return true
 }

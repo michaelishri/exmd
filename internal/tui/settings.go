@@ -153,8 +153,6 @@ func (m *Model) copyEnvRow() tea.Cmd {
 	switch {
 	case !ok:
 		m.flash = "nothing to copy"
-	case r.absent:
-		m.flash = envCell(r.name) + " is not set — nothing copied"
 	case r.value == "":
 		m.flash = envCell(r.name) + " is empty — nothing copied"
 	default:
@@ -165,7 +163,7 @@ func (m *Model) copyEnvRow() tea.Cmd {
 }
 
 // toggleEnvFile flips the load_env_file preference and saves it. The host
-// environment is fixed when the viewer starts (SPEC.md §4.2), so the change
+// environment is fixed when the viewer starts, so the change
 // applies to the next launch, not to blocks already running here.
 func (m *Model) toggleEnvFile() {
 	next := !m.settings.envFile

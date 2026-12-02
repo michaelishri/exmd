@@ -6,14 +6,6 @@ import (
 	"strings"
 )
 
-// shellManaged names are maintained by the interpreter itself (bash sets
-// PWD/SHLVL/OLDPWD on startup and _ per external command). They appear in
-// every block's environment delta but are infrastructure, not document
-// state — adapters MUST suppress them (SPEC.md §5.1.6).
-var shellManaged = map[string]struct{}{
-	"_": {}, "OLDPWD": {}, "PWD": {}, "SHLVL": {},
-}
-
 // dumpEnd is the record each harness writes after its environment dump. A
 // dump without it was interrupted part-way and may hold a truncated value.
 const dumpEnd = "__MDEXEC_END="
@@ -28,18 +20,18 @@ func sortedKeys[V any](m map[string]V) []string {
 	return names
 }
 
-// compose builds a block's process environment (SPEC.md §4.2):
+// compose builds a block's process environment:
 //
-//	block_env := (host_env − declared_names) ∪ current_globals
+//	block_env := (host_env − managed_names) ∪ current_vars
 //
-// Declared names are document-controlled for the whole run (§2.2 masking),
-// so host entries of those names are dropped; globals are appended after.
-func compose(hostEnv []string, declared map[string]struct{}, globals map[string]string) []string {
-	out := make([]string, 0, len(hostEnv)+len(globals))
+// Managed names belong to the run for as long as it lasts, so host entries of
+// those names are dropped; the run's values are appended after.
+func compose(hostEnv []string, managed map[string]struct{}, vars map[string]string) []string {
+	out := make([]string, 0, len(hostEnv)+len(vars))
 	seen := make(map[string]struct{}, len(hostEnv))
 	for _, kv := range hostEnv {
 		name, _, _ := strings.Cut(kv, "=")
-		if _, isDeclared := declared[name]; isDeclared {
+		if _, isManaged := managed[name]; isManaged {
 			continue
 		}
 		if _, dup := seen[name]; dup {
@@ -48,8 +40,8 @@ func compose(hostEnv []string, declared map[string]struct{}, globals map[string]
 		seen[name] = struct{}{}
 		out = append(out, kv)
 	}
-	for _, name := range sortedKeys(globals) {
-		out = append(out, name+"="+globals[name])
+	for _, name := range sortedKeys(vars) {
+		out = append(out, name+"="+vars[name])
 	}
 	return out
 }
@@ -77,7 +69,7 @@ func envMap(env []string) map[string]string {
 }
 
 // diffEnv compares the environment passed to a block (E_in) with the final
-// environment the block would hand to its children (E_out, SPEC.md §4.3).
+// environment the block would hand to its children (E_out).
 // set carries added and changed names; removed carries unsets.
 func diffEnv(in, out []string) (set map[string]string, removed []string) {
 	inMap := envMap(in)

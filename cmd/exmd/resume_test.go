@@ -11,12 +11,7 @@ import (
 	"github.com/michaelishri/exmd/internal/session"
 )
 
-const resumeDocSource = `---
-type: runbook
-globals: {GREETING}
----
-
-` + "```bash exec\n" + `export GREETING="hello"
+const resumeDocSource = "```bash exec\n" + `export GREETING="hello"
 ` + "```\n"
 
 func setupResume(t *testing.T) string {
@@ -30,11 +25,11 @@ func setupResume(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.New(res.Doc, nil)
+	s, err := session.New(res.Doc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Save(path, s); err != nil {
+	if err := session.Save(s); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -131,11 +126,11 @@ func TestResumeErrorMentionsHowToClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.New(res.Doc, nil)
+	s, err := session.New(res.Doc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Save(path, s); err != nil {
+	if err := session.Save(s); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(resumeDocSource+"\nmore edits\n"), 0o600); err != nil {
@@ -145,10 +140,10 @@ func TestResumeErrorMentionsHowToClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Validate(changed.Doc, nil); err != nil {
+	if err := s.Validate(changed.Doc); err != nil {
 		t.Fatalf("edited document should resume: %v", err)
 	}
-	plan, err := s.Plan(changed.Doc, nil)
+	plan, err := s.Plan(changed.Doc)
 	if err != nil {
 		t.Fatalf("plan for edited document: %v", err)
 	}
@@ -157,7 +152,7 @@ func TestResumeErrorMentionsHowToClear(t *testing.T) {
 	}
 }
 
-func TestV1SnapshotNeedsClear(t *testing.T) {
+func TestOldSnapshotNeedsClear(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runbook.md")
 	if err := os.WriteFile(path, []byte(resumeDocSource), 0o600); err != nil {
 		t.Fatal(err)
@@ -166,19 +161,18 @@ func TestV1SnapshotNeedsClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.New(res.Doc, nil)
+	s, err := session.New(res.Doc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Version = 1
-	if err := session.Save(path, s); err != nil {
+	s.Version = 2
+	if err := session.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := session.Load(path)
+	_, err = session.Load(path, "")
 	if err == nil || !strings.Contains(err.Error(), "--resume --clear") {
-		t.Fatalf("v1 snapshot error = %v, want a recovery hint", err)
+		t.Fatalf("old snapshot error = %v, want a recovery hint", err)
 	}
-	_ = loaded
 }
 
 func TestExtractBoolAndResume(t *testing.T) {

@@ -1,8 +1,3 @@
----
-type: runbook
-globals: {FROM_HOST: "from-default"}
----
-
 ## one
 
 ```bash exec

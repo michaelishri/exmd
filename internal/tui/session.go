@@ -4,7 +4,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/michaelishri/exmd/internal/exec"
 	"github.com/michaelishri/exmd/internal/session"
 )
 
@@ -27,8 +26,7 @@ func (m *Model) saveSession() {
 	if m.snap == nil {
 		return
 	}
-	m.snap.DropEnvSeeds(m.doc)
-	if err := writeSession(m.doc.Path, m.snap); err != nil {
+	if err := writeSession(m.snap); err != nil {
 		m.flash = "cannot save session: " + err.Error()
 		return
 	}
@@ -38,7 +36,7 @@ func (m *Model) saveSession() {
 
 // invalidateRunsFor drops the saved checkpoint for this block and everything
 // after it. Their outputs stay visible but become stale, because a rerun can
-// change the globals they were produced with.
+// change the variables they were produced with.
 func (m *Model) invalidateRunsFor(index int) {
 	if m.snap == nil || index < 0 || index >= len(m.blockKeys) {
 		return
@@ -64,8 +62,7 @@ func (m *Model) recordRun(index int) {
 		index < 0 || index >= len(m.blockKeys) {
 		return
 	}
-	var state exec.SessionState = m.inlineSession.State()
-	m.snap.RecordRun(m.blockKeys[index], state)
+	m.snap.RecordRun(m.blockKeys[index], m.inlineSession.Next())
 }
 
 // saveSessionThrottled coalesces frequent changes into at most one write per
@@ -82,7 +79,7 @@ func (m *Model) saveSessionThrottled() {
 // exec.Session is not safe for concurrent use.
 func (m *Model) captureSnapshot() {
 	if m.snap == nil {
-		s, err := session.New(m.doc, m.overrides)
+		s, err := session.New(m.doc, m.statePath)
 		if err != nil {
 			return
 		}
@@ -99,12 +96,9 @@ func (m *Model) captureSnapshot() {
 
 	// While a run is in flight the engine goroutine owns the session; only
 	// touch it once the run has ended (the pre-run save already recorded the
-	// cursor and globals for an interrupted snapshot).
+	// cursor for an interrupted snapshot).
 	if m.inlineSession != nil && !m.engineBusy {
-		st := m.inlineSession.State()
-		s.Globals = st.Globals
-		s.Absent = st.Absent
-		s.Next = st.Next
+		s.Next = m.inlineSession.Next()
 	}
 
 	var blocks []session.BlockSnapshot

@@ -8,15 +8,9 @@ import (
 	"testing"
 
 	"github.com/michaelishri/exmd/internal/doc"
-	"github.com/michaelishri/exmd/internal/exec"
 )
 
-const flowSource = `---
-type: runbook
-globals: {GREETING, TOKEN: "default"}
----
-
-## one
+const flowSource = `## one
 
 ` + "```bash exec\n" + `export GREETING="hello world"
 echo one
@@ -52,25 +46,36 @@ func isolate(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 }
 
-func TestPathStablePerDocument(t *testing.T) {
+func TestPathStablePerDocumentAndStateFile(t *testing.T) {
 	isolate(t)
-	a, err := Path("/tmp/one.md")
-	if err != nil {
-		t.Fatal(err)
+	path := func(doc, state string) string {
+		t.Helper()
+		p, err := Path(doc, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
-	b, err := Path("/tmp/one.md")
-	if err != nil {
-		t.Fatal(err)
+	a := path("/tmp/one.md", "")
+	if a != path("/tmp/one.md", "") {
+		t.Fatal("path is not stable")
 	}
-	c, err := Path("/tmp/two.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a != b {
-		t.Fatalf("path is not stable: %s != %s", a, b)
-	}
-	if a == c {
+	if a == path("/tmp/two.md", "") {
 		t.Fatal("two documents share a snapshot path")
+	}
+	withState := path("/tmp/one.md", "/tmp/runs/a.env")
+	if withState == a {
+		t.Fatal("a state file does not change the snapshot path")
+	}
+	if withState == path("/tmp/one.md", "/tmp/runs/b.env") {
+		t.Fatal("two state files share a snapshot path")
+	}
+	if withState != path("/tmp/one.md", "/tmp/runs/a.env") {
+		t.Fatal("a state file path is not stable")
+	}
+	// The document and the state file cannot be confused with each other.
+	if path("/tmp/a", "/tmp/b") == path("/tmp/a/tmp/b", "") || path("/tmp/ab", "") == path("/tmp/a", "b") {
+		t.Fatal("the document and state file parts can collide")
 	}
 	dir, err := Dir()
 	if err != nil {
@@ -81,10 +86,27 @@ func TestPathStablePerDocument(t *testing.T) {
 	}
 }
 
+func TestPathResolvesRelativePaths(t *testing.T) {
+	isolate(t)
+	rel, err := Path("doc.md", "run.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wd, _ := os.Getwd()
+	abs, err := Path(filepath.Join(wd, "doc.md"), filepath.Join(wd, "run.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel != abs {
+		t.Fatal("a relative path and its absolute form name different sessions")
+	}
+}
+
 func TestSaveLoadRoundTrip(t *testing.T) {
 	isolate(t)
 	d := load(t, writeDoc(t, flowSource))
-	s, err := New(d, map[string]string{"TOKEN": "override"})
+	state := filepath.Join(t.TempDir(), "run.env")
+	s, err := New(d, state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +114,13 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	s.Next = 1
 	s.BlockSel = 0
 	s.BlockSelKey = keys[0]
-	s.Globals["GREETING"] = "hello world"
 	s.Blocks = []BlockSnapshot{{
 		Key: keys[0], Index: 0, Lines: []string{"one"}, Status: 0, Done: true,
 	}}
-	if err := Save(d.Path, s); err != nil {
+	if err := Save(s); err != nil {
 		t.Fatal(err)
 	}
-	path, err := Path(d.Path)
+	path, err := Path(d.Path, state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,18 +131,15 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("snapshot mode = %o, want 600", info.Mode().Perm())
 	}
-	got, err := Load(d.Path)
+	got, err := Load(d.Path, state)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got == nil {
 		t.Fatal("snapshot not loaded")
 	}
-	if got.Version != FormatVersion || got.Next != 1 || got.BlockSel != 0 {
+	if got.Version != FormatVersion || got.Next != 1 || got.BlockSel != 0 || got.StatePath != state {
 		t.Fatalf("wrong header: %+v", got)
-	}
-	if got.Globals["GREETING"] != "hello world" || got.Overrides["TOKEN"] != "override" {
-		t.Fatalf("wrong state: %+v", got)
 	}
 	if len(got.Blocks) != 1 || !reflect.DeepEqual(got.Blocks[0].Lines, []string{"one"}) {
 		t.Fatalf("wrong blocks: %+v", got.Blocks)
@@ -129,11 +147,50 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if got.UpdatedAt.IsZero() {
 		t.Fatal("updated_at not set")
 	}
+	if other, err := Load(d.Path, ""); err != nil || other != nil {
+		t.Fatalf("the session of a state file was found without it: %+v %v", other, err)
+	}
+}
+
+func TestTwoStateFilesKeepTwoSessions(t *testing.T) {
+	isolate(t)
+	d := load(t, writeDoc(t, flowSource))
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.env"), filepath.Join(dir, "b.env")
+	for i, state := range []string{a, b, ""} {
+		s, err := New(d, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Next = i
+		if err := Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, state := range []string{a, b, ""} {
+		got, err := Load(d.Path, state)
+		if err != nil || got == nil || got.Next != i {
+			t.Fatalf("session for %q: %+v, %v", state, got, err)
+		}
+	}
+	list, err := List()
+	if err != nil || len(list) != 3 {
+		t.Fatalf("List = %d entries, %v", len(list), err)
+	}
+	if err := Delete(d.Path, a); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := Load(d.Path, a); got != nil {
+		t.Fatal("Delete left the session")
+	}
+	if got, _ := Load(d.Path, b); got == nil {
+		t.Fatal("Delete removed another state file's session")
+	}
 }
 
 func TestLoadMissing(t *testing.T) {
 	isolate(t)
-	got, err := Load(writeDoc(t, flowSource))
+	got, err := Load(writeDoc(t, flowSource), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +202,7 @@ func TestLoadMissing(t *testing.T) {
 func TestLoadRejectsMalformedAndOldVersions(t *testing.T) {
 	isolate(t)
 	path := writeDoc(t, flowSource)
-	snapPath, err := Path(path)
+	snapPath, err := Path(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,12 +218,13 @@ func TestLoadRejectsMalformedAndOldVersions(t *testing.T) {
 	}{
 		{"garbage", "not: [valid", "parse"},
 		{"old version", "version: 0\ndoc_path: x\n", "unsupported snapshot version"},
+		{"version 2", "version: 2\ndoc_path: x\nglobals:\n  A: b\n", "unsupported snapshot version 2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(snapPath, []byte(tc.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err := Load(path)
+			_, err := Load(path, "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Load error = %v, want %q", err, tc.want)
 			}
@@ -178,46 +236,41 @@ func TestValidate(t *testing.T) {
 	isolate(t)
 	path := writeDoc(t, flowSource)
 	d := load(t, path)
-	overrides := map[string]string{"TOKEN": "nightly"}
-	s, err := New(d, overrides)
+	s, err := New(d, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Validate(d, overrides); err != nil {
+	if err := s.Validate(d); err != nil {
 		t.Fatalf("valid snapshot rejected: %v", err)
 	}
-
-	if err := s.Validate(d, map[string]string{"TOKEN": "other"}); err == nil || !strings.Contains(err.Error(), "overrides") {
-		t.Fatalf("different overrides: %v", err)
-	}
 	bad := *s
-	bad.Globals = map[string]string{"NOPE": "x"}
-	if err := bad.Validate(d, overrides); err != nil {
-		t.Fatalf("undeclared globals are filtered in v2: %v", err)
-	}
-	bad = *s
 	bad.Next = 99
-	if err := bad.Validate(d, overrides); err != nil {
+	if err := bad.Validate(d); err != nil {
 		t.Fatalf("out-of-range cursor should be clamped: %v", err)
 	}
 	bad = *s
 	bad.Blocks = []BlockSnapshot{{Index: 42}}
-	if err := bad.Validate(d, overrides); err != nil {
-		t.Fatalf("block indices are informational in v2: %v", err)
+	if err := bad.Validate(d); err != nil {
+		t.Fatalf("block indices are informational: %v", err)
 	}
 
 	if err := os.WriteFile(path, []byte(flowSource+"\nedited\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	changed := load(t, path)
-	if err := s.Validate(changed, overrides); err != nil {
+	if err := s.Validate(changed); err != nil {
 		t.Fatalf("edited document should be accepted: %v", err)
 	}
 
 	old := *s
-	old.Version = 1
-	if err := old.Validate(d, overrides); err == nil || !strings.Contains(err.Error(), "unsupported snapshot version") {
-		t.Fatalf("v1 snapshot: %v", err)
+	old.Version = 2
+	if err := old.Validate(d); err == nil || !strings.Contains(err.Error(), "unsupported snapshot version") {
+		t.Fatalf("old snapshot: %v", err)
+	}
+
+	other := load(t, writeDoc(t, flowSource))
+	if err := s.Validate(other); err == nil || !strings.Contains(err.Error(), "another document") {
+		t.Fatalf("a snapshot of another document: %v", err)
 	}
 }
 
@@ -225,11 +278,11 @@ func TestDeleteAndList(t *testing.T) {
 	isolate(t)
 	paths := []string{writeDoc(t, flowSource), writeDoc(t, flowSource)}
 	for _, p := range paths {
-		s, err := New(load(t, p), nil)
+		s, err := New(load(t, p), "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := Save(p, s); err != nil {
+		if err := Save(s); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -240,7 +293,7 @@ func TestDeleteAndList(t *testing.T) {
 	if len(list) != 2 || list[0].Err != nil || list[1].Err != nil {
 		t.Fatalf("List returned %+v, want 2 readable snapshots", list)
 	}
-	if err := Delete(paths[0]); err != nil {
+	if err := Delete(paths[0], ""); err != nil {
 		t.Fatal(err)
 	}
 	list, err = List()
@@ -250,26 +303,8 @@ func TestDeleteAndList(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("List after delete = %d, want 1", len(list))
 	}
-	if err := Delete(paths[0]); err != nil {
+	if err := Delete(paths[0], ""); err != nil {
 		t.Fatalf("deleting a missing snapshot: %v", err)
-	}
-}
-
-func TestStateConversion(t *testing.T) {
-	isolate(t)
-	d := load(t, writeDoc(t, flowSource))
-	s, err := New(d, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Next = 1
-	s.Globals["GREETING"] = "hello"
-	st := s.State()
-	if st.Next != 1 || st.Globals["GREETING"] != "hello" {
-		t.Fatalf("State() = %+v", st)
-	}
-	if st.Globals["TOKEN"] != "default" {
-		t.Fatalf("default global lost: %+v", st.Globals)
 	}
 }
 
@@ -278,11 +313,11 @@ func TestStateConversion(t *testing.T) {
 func TestListToleratesBadFiles(t *testing.T) {
 	isolate(t)
 	good := writeDoc(t, flowSource)
-	s, err := New(load(t, good), nil)
+	s, err := New(load(t, good), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(good, s); err != nil {
+	if err := Save(s); err != nil {
 		t.Fatal(err)
 	}
 	dir, _ := Dir()
@@ -317,11 +352,11 @@ func TestPruneRemovesUnresumableSnapshots(t *testing.T) {
 	isolate(t)
 	keep, gone := writeDoc(t, flowSource), writeDoc(t, flowSource)
 	for _, p := range []string{keep, gone} {
-		s, err := New(load(t, p), nil)
+		s, err := New(load(t, p), "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := Save(p, s); err != nil {
+		if err := Save(s); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -354,11 +389,11 @@ func TestSnapshotDirIsPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := writeDoc(t, flowSource)
-	s, err := New(load(t, p), nil)
+	s, err := New(load(t, p), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(p, s); err != nil {
+	if err := Save(s); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(dir)
@@ -368,36 +403,8 @@ func TestSnapshotDirIsPrivate(t *testing.T) {
 	if perm := info.Mode().Perm(); perm != 0o700 {
 		t.Fatalf("dir mode = %o, want 700", perm)
 	}
-	file, _ := Path(p)
+	file, _ := Path(p, "")
 	if info, err = os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode = %v (%v), want 600", info.Mode().Perm(), err)
-	}
-}
-
-func TestDropEnvSeedsKeepsOnlyWhatDiffersFromTheEnvironment(t *testing.T) {
-	d := &doc.Document{Globals: map[string]*string{"A": nil, "B": nil, "C": nil}}
-	d.ApplyEnv([]doc.EnvLayer{{Source: "shell", Vars: []doc.EnvVar{
-		{Name: "A", Value: "secret"}, {Name: "B", Value: "secret"}, {Name: "Z", Value: "z"},
-	}}})
-	s := &Snapshot{
-		Globals: map[string]string{"A": "secret", "B": "changed", "C": "mine"},
-		Runs: []RunSnapshot{{Key: "k", After: exec.SessionState{
-			Globals: map[string]string{"A": "secret", "B": "changed"},
-		}}},
-	}
-	s.DropEnvSeeds(d)
-	if want := map[string]string{"B": "changed", "C": "mine"}; !reflect.DeepEqual(s.Globals, want) {
-		t.Errorf("Globals = %v, want %v", s.Globals, want)
-	}
-	if want := map[string]string{"B": "changed"}; !reflect.DeepEqual(s.Runs[0].After.Globals, want) {
-		t.Errorf("checkpoint = %v, want %v", s.Runs[0].After.Globals, want)
-	}
-}
-
-func TestDropEnvSeedsWithoutSeedsChangesNothing(t *testing.T) {
-	s := &Snapshot{Globals: map[string]string{"A": "1"}}
-	s.DropEnvSeeds(&doc.Document{Globals: map[string]*string{"A": nil}})
-	if s.Globals["A"] != "1" {
-		t.Error("a global with no seed was dropped")
 	}
 }

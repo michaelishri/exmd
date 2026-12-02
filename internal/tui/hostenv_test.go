@@ -13,13 +13,10 @@ import (
 	"github.com/michaelishri/exmd/internal/doc"
 	"github.com/michaelishri/exmd/internal/dotenv"
 	"github.com/michaelishri/exmd/internal/session"
+	"github.com/michaelishri/exmd/internal/statefile"
 )
 
-const hostEnvDoc = "---\n" +
-	"type: runbook\n" +
-	"globals: {MASKED: \"from-doc\", BARE}\n" +
-	"---\n" +
-	"# Env\n\n" +
+const hostEnvDoc = "# Env\n\n" +
 	"```bash exec\n" +
 	"echo \"bash [$API_KEY] [$MASKED] [${BARE-unset}]\"\n" +
 	"```\n\n" +
@@ -32,6 +29,13 @@ const hostEnvDoc = "---\n" +
 	"```\n"
 
 func hostEnvViewer(t *testing.T, env []string) (Model, string) {
+	t.Helper()
+	return hostEnvViewerState(t, env, "")
+}
+
+// hostEnvViewerState is hostEnvViewer run against a state file with the given
+// content (none when it is empty).
+func hostEnvViewerState(t *testing.T, env []string, state string) (Model, string) {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not available")
@@ -47,8 +51,12 @@ func hostEnvViewer(t *testing.T, env []string) (Model, string) {
 	if res.HasErrors() {
 		t.Fatalf("fixture has errors: %v", res.Diagnostics)
 	}
-	m, _ := New(res, nil).WithHostEnv(env).Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	return m.(Model), path
+	m := New(res, nil)
+	if state != "" {
+		m, _ = withState(t, m, state)
+	}
+	mm, _ := m.WithHostEnv(env).Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	return mm.(Model), path
 }
 
 func blockText(m Model, index int) string {
@@ -71,7 +79,7 @@ func TestBlocksSeeEnvFileVariables(t *testing.T) {
 	m, _ := hostEnvViewer(t, merged(t, "API_KEY=from-file\n"))
 
 	m = runBlockAt(t, m, 0)
-	if got := blockText(m, 0); !strings.Contains(got, "bash [from-file] [from-doc] [unset]") {
+	if got := blockText(m, 0); !strings.Contains(got, "bash [from-file] [] [unset]") {
 		t.Errorf("bash block output = %q", got)
 	}
 	m = runBlockAt(t, m, 1)
@@ -90,16 +98,67 @@ func TestEnvFileBeatsRealEnvironment(t *testing.T) {
 	}
 }
 
-// TestDeclaredGlobalsMaskHostEnvironment: masking (SPEC.md §2.2) hides the
-// host copy of a declared name, whatever the .env file says. The file reaches
-// a global only through doc.ApplyEnv (see envseed_test.go).
-func TestDeclaredGlobalsMaskHostEnvironment(t *testing.T) {
+// TestStateVariablesMaskTheEnvironment: a variable in the state file replaces
+// the same name from the shell and from .env. A state variable with an empty
+// value is set but empty, so it hides the others too.
+func TestStateVariablesMaskTheEnvironment(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m, _ := hostEnvViewer(t, merged(t, "API_KEY=k\nMASKED=from-file\nBARE=from-file\n"))
+	t.Setenv("MASKED", "from-shell")
+	m, _ := hostEnvViewerState(t, merged(t, "API_KEY=k\nMASKED=from-file\nBARE=from-file\n"), "MASKED=from-state\nBARE=\n")
 	m = runBlockAt(t, m, 0)
 	got := blockText(m, 0)
-	if !strings.Contains(got, "bash [k] [from-doc] [unset]") {
-		t.Errorf("output = %q; the default must shadow .env and a bare global must mask it", got)
+	if !strings.Contains(got, "bash [k] [from-state] []") {
+		t.Errorf("output = %q; the state file must beat the shell and .env, even with an empty value", got)
+	}
+}
+
+// TestPrecedenceShellEnvFileStateSet checks the whole order, lowest first.
+func TestPrecedenceShellEnvFileStateSet(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, tc := range []struct {
+		name   string
+		shell  string
+		env    string
+		state  string
+		sets   map[string]string
+		want   string
+		wantKV string // state file after the launcher writes --set
+	}{
+		{"shell only", "s", "", "", nil, "bash [s]", ""},
+		{"env file beats shell", "s", "f", "", nil, "bash [f]", ""},
+		{"state beats env file", "s", "f", "MASKED=st\n", nil, "bash [st]", ""},
+		{"--set beats state", "s", "f", "MASKED=st\n", map[string]string{"MASKED": "set"}, "bash [set]", ""},
+		{"--set without a state file", "s", "f", "", map[string]string{"MASKED": "set"}, "bash [set]", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("MASKED", tc.shell)
+			env := "API_KEY=k\n"
+			if tc.env != "" {
+				env += "MASKED=" + tc.env + "\n"
+			}
+			path := filepath.Join(t.TempDir(), "env.md")
+			if err := os.WriteFile(path, []byte("```bash exec\necho \"bash [$MASKED]\"\n```\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			res, _ := doc.Load(path)
+			m := New(res, tc.sets)
+			if tc.state != "" {
+				statePath := writeStateFile(t, tc.state)
+				f, err := statefile.Read(statePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for k, v := range tc.sets {
+					_ = f.Set(k, v) // what the launcher does
+				}
+				m = m.WithState(statePath, f)
+			}
+			mm, _ := m.WithHostEnv(merged(t, env)).Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+			got := runBlockAt(t, mm.(Model), 0)
+			if out := blockText(got, 0); !strings.Contains(out, tc.want) {
+				t.Errorf("output = %q, want %q", out, tc.want)
+			}
+		})
 	}
 }
 
@@ -134,8 +193,8 @@ func TestNilHostEnvKeepsProcessEnvironment(t *testing.T) {
 }
 
 // TestResumedSessionGetsCurrentEnvFile: a resume snapshots the host
-// environment from the current process (SPEC.md §4.2), so it sees the .env as
-// it is now, and the saved session holds none of its values.
+// environment from the current process, so it sees the .env as it is now, and
+// the saved session holds none of its values.
 func TestResumedSessionGetsCurrentEnvFile(t *testing.T) {
 	configDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
@@ -146,7 +205,7 @@ func TestResumedSessionGetsCurrentEnvFile(t *testing.T) {
 		t.Fatalf("first run output = %q", got)
 	}
 
-	snap, err := session.Load(path)
+	snap, err := session.Load(path, "")
 	if err != nil || snap == nil {
 		t.Fatalf("no snapshot saved: %v", err)
 	}

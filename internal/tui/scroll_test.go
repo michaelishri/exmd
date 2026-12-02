@@ -23,14 +23,14 @@ var (
 	keyLeft  = tea.KeyPressMsg{Code: tea.KeyLeft}
 )
 
-// scrollDoc opens a runbook of three blocks: the first prints one very long
+// scrollDoc opens a document of three blocks: the first prints one very long
 // line then a short one, the second prints only short lines, the third is a
 // tail=2 block with a long line first and short lines after it. The viewer
 // is 80 columns wide with the sidebar hidden, and block 0 is selected.
 func scrollDoc(t *testing.T) Model {
 	t.Helper()
 	settingsConfig(t, nil)
-	src := "---\ntype: runbook\n---\n# Scroll\n\n" +
+	src := "# Scroll\n\n" +
 		"```bash exec\nL=$(printf 'x%.0s' $(seq 1 200)); echo \"start $L END\"; echo short\n```\n\n" +
 		"```bash exec\necho one; echo two\n```\n\n" +
 		"```bash exec tail=2\nL=$(printf 'y%.0s' $(seq 1 200)); echo \"$L\"; echo a; echo b\n```\n"
@@ -445,7 +445,7 @@ func TestWrapIsOffByDefault(t *testing.T) {
 func TestWrapIsReadFromTheConfigOnStart(t *testing.T) {
 	on := true
 	settingsConfig(t, &config.Config{WrapOutput: &on})
-	src := "---\ntype: runbook\n---\n# T\n\n```bash exec\necho hi\n```\n"
+	src := "# T\n\n```bash exec\necho hi\n```\n"
 	path := filepath.Join(t.TempDir(), "doc.md")
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)

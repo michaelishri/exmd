@@ -24,7 +24,7 @@ func plainRender(t *testing.T, src string) (string, *Output) {
 // TestSetextHeadingsRenderLikeATX: an underlined heading renders exactly
 // like its `#` form — no stray underline text or rule, and numbered alike.
 func TestSetextHeadingsRenderLikeATX(t *testing.T) {
-	head := "---\ntype: runbook\n---\n"
+	head := ""
 	setext, _ := plainRender(t, head+"Title\n=====\n\nSub\n---\n\nBody text.\n")
 	atx, _ := plainRender(t, head+"# Title\n\n## Sub\n\nBody text.\n")
 	if setext != atx {
@@ -40,7 +40,7 @@ func TestSetextHeadingsRenderLikeATX(t *testing.T) {
 // TestQuotedHeadingStaysInItsQuote: a heading inside a block quote is part
 // of the quote, not a section that splits it.
 func TestQuotedHeadingStaysInItsQuote(t *testing.T) {
-	text, out := plainRender(t, "---\ntype: runbook\n---\n# Doc\n\n> # Quoted\n> more\n\nend\n")
+	text, out := plainRender(t, "# Doc\n\n> # Quoted\n> more\n\nend\n")
 	if len(out.Headings) != 1 {
 		t.Fatalf("%d heading marks, want only the top-level heading", len(out.Headings))
 	}
@@ -52,7 +52,7 @@ func TestQuotedHeadingStaysInItsQuote(t *testing.T) {
 // TestEveryHeadingHasAMark: outline marks line up with the document's
 // headings, including an empty `#` heading.
 func TestEveryHeadingHasAMark(t *testing.T) {
-	d := loadSource(t, "---\ntype: runbook\n---\n# One\n\n#\n\n## Two\n\nThree\n-----\n")
+	d := loadSource(t, "# One\n\n#\n\n## Two\n\nThree\n-----\n")
 	out := Render(d, 60, theme.Notty)
 	if len(out.Headings) != len(d.Headings) || len(d.Headings) != 4 {
 		t.Fatalf("marks %d, headings %d; want 4 each", len(out.Headings), len(d.Headings))
@@ -68,7 +68,7 @@ func TestEveryHeadingHasAMark(t *testing.T) {
 // fence, an executable block gets the same syntax colors as a display block.
 func TestExecBlockHighlightsLikeDisplayBlock(t *testing.T) {
 	code := `if true; then echo "hi"; fi`
-	d := loadSource(t, "---\ntype: runbook\n---\n\n```bash exec tail=3\n"+code+"\n```\n\n```bash\n"+code+"\n```\n")
+	d := loadSource(t, "```bash exec tail=3\n"+code+"\n```\n\n```bash\n"+code+"\n```\n")
 	out := Render(d, 60, theme.Dark)
 	fg := regexp.MustCompile(`\x1b\[38;2;[0-9;]+m`)
 	var colors [][]string

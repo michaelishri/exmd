@@ -1,11 +1,11 @@
-// Package exec implements the execution engine of the exmd specification
-// (SPEC.md §4–5): blocks run in fresh processes with the composed
-// environment, state flows forward through the environment-delta harvest,
-// and the world is closed over the frontmatter's declared globals.
+// Package exec implements the execution engine: blocks run in fresh
+// processes with the composed environment, state flows forward through the
+// environment-delta harvest, and the world is closed over the variables the
+// run manages (the ones in its state file, plus any set at launch).
 //
-// Events make execution observable (SPEC.md §4.8) so interfaces — the TUI
-// today, stream runners later — can attribute every line of output to its
-// block and show state as it evolves.
+// Events make execution observable so interfaces — the TUI today, stream
+// runners later — can attribute every line of output to its block and show
+// state as it evolves.
 package exec
 
 import (
@@ -33,15 +33,15 @@ const (
 	// EventOutput carries a chunk of a block's output. Data is copied.
 	EventOutput
 	// EventBlockEnd follows a block's execution; Status is its exit status.
-	// The harvest delta has already been applied (SPEC.md §4.3).
+	// The harvest delta has already been applied.
 	EventBlockEnd
-	// EventWarning reports a closed-world violation (SPEC.md §4.4): an
-	// undeclared export was ignored.
+	// EventWarning reports a closed-world violation: an export of a name
+	// the run does not manage was ignored.
 	EventWarning
-	// EventGlobals carries a Globals snapshot: emitted once before the
-	// first block and after each block's harvest, so interfaces can show
-	// state evolving (§4.8).
-	EventGlobals
+	// EventVars carries a Vars snapshot: emitted once before the first
+	// block and after each block's harvest, so interfaces can show state
+	// evolving.
+	EventVars
 )
 
 func (k EventKind) String() string {
@@ -54,8 +54,8 @@ func (k EventKind) String() string {
 		return "end"
 	case EventWarning:
 		return "warning"
-	case EventGlobals:
-		return "globals"
+	case EventVars:
+		return "vars"
 	default:
 		return fmt.Sprintf("EventKind(%d)", k)
 	}
@@ -69,5 +69,5 @@ type Event struct {
 	Data    []byte
 	Status  int
 	Message string
-	Globals map[string]string // EventGlobals snapshot; treat as read-only
+	Vars    map[string]string // EventVars snapshot; treat as read-only
 }

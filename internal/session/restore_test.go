@@ -6,16 +6,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/michaelishri/exmd/internal/exec"
 )
 
-const threeBlockSource = `---
-type: runbook
-globals: {A, B, C}
----
-
-` + "```bash exec\n" + `export A=one
+const threeBlockSource = "```bash exec\n" + `export A=one
 ` + "```\n" + `
 ` + "```bash exec\n" + `export B=two
 ` + "```\n" + `
@@ -43,10 +36,10 @@ func TestBlockKeysIgnoreProseButTrackCode(t *testing.T) {
 	}
 }
 
-func TestPlanKeepsGlobalsAtChangedBlock(t *testing.T) {
+func TestPlanMarksOutputsAfterAChangedBlockStale(t *testing.T) {
 	path := writeDoc(t, threeBlockSource)
 	d := load(t, path)
-	s, err := New(d, nil)
+	s, err := New(d, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,34 +51,22 @@ func TestPlanKeepsGlobalsAtChangedBlock(t *testing.T) {
 		{Key: keys[1], Index: 1, Lines: []string{"two"}, Done: true},
 		{Key: keys[2], Index: 2, Lines: []string{"three"}, Done: true},
 	}
-	state0 := exec.SessionState{Globals: map[string]string{"A": "one"}, Absent: []string{"B", "C"}, Next: 1}
-	state1 := exec.SessionState{Globals: map[string]string{"A": "one", "B": "two"}, Absent: []string{"C"}, Next: 2}
-	state2 := exec.SessionState{Globals: map[string]string{"A": "one", "B": "two", "C": "three"}, Next: 3}
-	s.Runs = []RunSnapshot{
-		{Key: keys[0], After: state0},
-		{Key: keys[1], After: state1},
-		{Key: keys[2], After: state2},
-	}
-	s.Globals = cloneMap(state2.Globals)
-	s.Absent = append([]string(nil), state2.Absent...)
-	s.Next = state2.Next
+	s.Runs = []RunSnapshot{{Key: keys[0]}, {Key: keys[1]}, {Key: keys[2]}}
+	s.Next = 3
 
 	edited := strings.Replace(threeBlockSource, "export B=two", "export B=changed", 1)
 	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	changed := load(t, path)
-	plan, err := s.Plan(changed, nil)
+	plan, err := s.Plan(changed)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for name, want := range state2.Globals {
-		if got := plan.State.Globals[name]; got != want {
-			t.Fatalf("global %s = %q, want %q: editing a block must not undo earlier exports", name, got, want)
-		}
+	if plan.Next != 1 {
+		t.Fatalf("the cursor should stop at the changed block: Next = %d, want 1", plan.Next)
 	}
-
 	first := plan.Blocks[0]
 	if first.Stale || strings.Join(first.Lines, "\n") != "one" {
 		t.Fatalf("unchanged block was not restored: %+v", first)
@@ -102,34 +83,65 @@ func TestPlanKeepsGlobalsAtChangedBlock(t *testing.T) {
 	}
 }
 
-func TestPlanWithoutChangesRestoresFinalState(t *testing.T) {
+func TestPlanWithoutChangesRestoresTheCursor(t *testing.T) {
 	path := writeDoc(t, threeBlockSource)
 	d := load(t, path)
-	s, err := New(d, nil)
+	s, err := New(d, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	keys := BlockKeys(d)
 	s.Keys = keys
-	final := exec.SessionState{
-		Globals: map[string]string{"A": "one"},
-		Absent:  []string{"B", "C"},
-		Next:    3,
-	}
-	s.Runs = []RunSnapshot{{Key: keys[0], After: final}}
-	s.Globals = cloneMap(final.Globals)
-	s.Absent = append([]string(nil), final.Absent...)
-	s.Next = final.Next
+	s.Runs = []RunSnapshot{{Key: keys[0]}, {Key: keys[1]}}
+	s.Blocks = []BlockSnapshot{{Key: keys[0], Lines: []string{"one"}, Done: true}}
+	s.Next = 2
 
-	plan, err := s.Plan(d, nil)
+	plan, err := s.Plan(d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := plan.State.Globals["A"]; got != "one" {
-		t.Fatalf("final state not restored: %q", got)
+	if plan.Next != 2 {
+		t.Fatalf("cursor = %d, want 2", plan.Next)
 	}
 	if len(plan.Changed) != 0 || len(plan.Stale) != 0 {
 		t.Fatalf("unexpected invalidation: changed=%v stale=%v", plan.Changed, plan.Stale)
+	}
+}
+
+func TestPlanCursorStopsAtTheFirstBlockWithoutARun(t *testing.T) {
+	path := writeDoc(t, threeBlockSource)
+	d := load(t, path)
+	s, err := New(d, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := BlockKeys(d)
+	s.Keys = keys
+	s.Runs = nil
+	plan, err := s.Plan(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Next != 0 {
+		t.Fatalf("cursor = %d, want 0", plan.Next)
+	}
+	s.Runs = []RunSnapshot{{Key: keys[0]}, {Key: keys[1]}, {Key: keys[2]}}
+	plan, _ = s.Plan(d)
+	if plan.Next != 3 {
+		t.Fatalf("cursor = %d, want the end of the document", plan.Next)
+	}
+}
+
+func TestRecordRunAppendsAndMovesTheCursor(t *testing.T) {
+	s := &Snapshot{}
+	s.RecordRun("a", 1)
+	s.RecordRun("b", 2)
+	if len(s.Runs) != 2 || s.Runs[1].Key != "b" || s.Next != 2 {
+		t.Fatalf("snapshot = %+v", s)
+	}
+	stale := s.TruncateRunsAt("a")
+	if len(s.Runs) != 0 || len(stale) != 2 {
+		t.Fatalf("after truncate: runs %v, stale %v", s.Runs, stale)
 	}
 }
 
@@ -142,7 +154,7 @@ func TestBlockKeysIgnoreCalledFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "runbook.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec\nsource helper.sh\n```\n"
+	src := "```bash exec\nsource helper.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -153,36 +165,5 @@ func TestBlockKeysIgnoreCalledFiles(t *testing.T) {
 	}
 	if after := BlockKeys(d); !reflect.DeepEqual(before, after) {
 		t.Fatalf("script edit changed block keys: %v -> %v", before, after)
-	}
-}
-
-func TestPlanDropsUndeclaredAndAddsNewGlobals(t *testing.T) {
-	path := writeDoc(t, threeBlockSource)
-	d := load(t, path)
-	s, err := New(d, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Keys = BlockKeys(d)
-	s.Globals = map[string]string{"A": "one", "GONE": "x"}
-	s.Absent = []string{"B", "C"}
-	s.Next = 1
-
-	edited := strings.Replace(threeBlockSource, "globals: {A, B, C}", "globals: {A, B, C, NEWBIE: fresh}", 1)
-	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := s.Plan(load(t, path), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.State.Globals["A"] != "one" {
-		t.Fatalf("A lost: %v", plan.State.Globals)
-	}
-	if _, ok := plan.State.Globals["GONE"]; ok {
-		t.Fatal("a name the document no longer declares survived")
-	}
-	if plan.State.Globals["NEWBIE"] != "fresh" {
-		t.Fatalf("a newly declared global did not get its initial value: %v", plan.State.Globals)
 	}
 }

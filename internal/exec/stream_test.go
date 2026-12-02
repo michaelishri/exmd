@@ -22,7 +22,7 @@ func streamRun(t *testing.T, lang, body, want string, stream Stream) (*RunResult
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "go")
 	body = strings.ReplaceAll(body, "MARKER", marker)
-	src := fmt.Sprintf("---\ntype: runbook\n---\n\n```%s exec\n%s\n```\n", lang, body)
+	src := fmt.Sprintf("```%s exec\n%s\n```\n", lang, body)
 	path := filepath.Join(dir, "doc.md")
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
@@ -99,20 +99,20 @@ if [ -e MARKER ]; then echo released; else echo timeout; fi`
 // the output, or the harvested environment.
 func TestPythonUnbufferedKeepsSemantics(t *testing.T) {
 	t.Run("exit status", func(t *testing.T) {
-		r, out, _ := runSource(t, "---\ntype: runbook\n---\n\n```python3 exec\nimport sys\nprint('x')\nsys.exit(3)\n```\n", nil)
+		r, out, _ := runSource(t, "```python3 exec\nimport sys\nprint('x')\nsys.exit(3)\n```\n", nil)
 		if r.Failed == nil || r.ExitStatus != 3 || out != "x\n" {
 			t.Fatalf("failed=%v status=%d out=%q", r.Failed, r.ExitStatus, out)
 		}
 	})
 	t.Run("uncaught exception", func(t *testing.T) {
-		r, out, _ := runSource(t, "---\ntype: runbook\n---\n\n```python3 exec\nprint('x')\nraise SystemExit('boom')\n```\n", nil)
+		r, out, _ := runSource(t, "```python3 exec\nprint('x')\nraise SystemExit('boom')\n```\n", nil)
 		if r.Failed == nil || r.ExitStatus != 1 || out != "x\n" {
 			t.Fatalf("failed=%v status=%d out=%q", r.Failed, r.ExitStatus, out)
 		}
 	})
 	t.Run("harvest and no extra variable", func(t *testing.T) {
-		src := "---\ntype: runbook\nglobals: {A}\n---\n\n```python3 exec\nimport os\nos.environ['A'] = '1'\n```\n\n```bash exec\necho \"A=$A U=${PYTHONUNBUFFERED-unset}\"\n```\n"
-		r, out, _ := runSource(t, src, nil)
+		src := "```python3 exec\nimport os\nos.environ['A'] = '1'\n```\n\n```bash exec\necho \"A=$A U=${PYTHONUNBUFFERED-unset}\"\n```\n"
+		r, out, _ := runSourceVars(t, src, nil, map[string]string{"A": ""})
 		if r.Failed != nil || out != "A=1 U=unset\n" || len(r.Warnings) != 0 {
 			t.Fatalf("failed=%v out=%q warnings=%v", r.Failed, out, r.Warnings)
 		}
@@ -124,7 +124,7 @@ func TestPythonUnbufferedKeepsSemantics(t *testing.T) {
 func TestPythonCancelKeepsPartialOutput(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.md")
-	src := "---\ntype: runbook\n---\n\n```python3 exec\nimport time\nprint('partial')\ntime.sleep(60)\n```\n"
+	src := "```python3 exec\nimport time\nprint('partial')\ntime.sleep(60)\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

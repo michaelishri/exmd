@@ -1,7 +1,5 @@
 ---
-type: runbook
 title: CRLF document
-globals: {ENV: staging}
 ---
 
 ## Step

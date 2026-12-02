@@ -30,17 +30,16 @@ func allMessages(res *Result) string {
 
 func TestLoadValid(t *testing.T) {
 	tests := []struct {
-		name        string
-		file        string
-		wantBlocks  int
-		wantHeads   int
-		wantGlobals []string // sorted names
+		name       string
+		file       string
+		wantBlocks int
+		wantHeads  int
+		wantTitle  string
 	}{
-		{"flow globals", "valid-flow.md", 2, 2, []string{"ENV", "JOB_ID", "NOTE"}},
-		{"block globals", "valid-block.md", 1, 1, []string{"ENV", "JOB_ID"}},
-		{"display only", "valid-display-only.md", 0, 0, nil},
-		{"no globals key", "valid-no-globals.md", 1, 1, nil},
-		{"list items", "valid-list-items.md", 2, 0, nil},
+		{"frontmatter title", "valid-flow.md", 2, 2, "Flow"},
+		{"display only", "valid-display-only.md", 0, 0, "Display only"},
+		{"no frontmatter at all", "valid-no-frontmatter.md", 1, 1, ""},
+		{"list items", "valid-list-items.md", 2, 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,28 +53,11 @@ func TestLoadValid(t *testing.T) {
 			if got := len(res.Doc.Headings); got != tt.wantHeads {
 				t.Fatalf("headings = %d, want %d", got, tt.wantHeads)
 			}
-			var names []string
-			for n := range res.Doc.Globals {
-				names = append(names, n)
+			if res.Doc.Title != tt.wantTitle {
+				t.Fatalf("title = %q, want %q", res.Doc.Title, tt.wantTitle)
 			}
-			if tt.wantGlobals != nil && strings.Join(names, ",") != strings.Join(tt.wantGlobals, ",") {
-				// order-insensitive compare
-				m := map[string]bool{}
-				for _, w := range tt.wantGlobals {
-					m[w] = true
-				}
-				for _, n := range names {
-					if !m[n] {
-						t.Fatalf("unexpected global %q; declared = %v", n, names)
-					}
-					delete(m, n)
-				}
-				if len(m) != 0 {
-					t.Fatalf("missing globals %v; declared = %v", m, names)
-				}
-			}
-			if !res.Doc.IsRunbook {
-				t.Fatal("expected IsRunbook")
+			if len(res.Diagnostics) != 0 {
+				t.Fatalf("unexpected diagnostics:\n%s", allMessages(res))
 			}
 		})
 	}
@@ -97,17 +79,8 @@ func TestLoadInvalid(t *testing.T) {
 			"empty executable block",
 		}},
 		{"bad yaml", "invalid-bad-yaml.md", false, []string{"invalid frontmatter YAML"}},
-		{"globals string form", "invalid-globals-string.md", false, []string{"`globals` must be a mapping"}},
 		{"malformed attribute", "invalid-malformed-attribute.md", false, []string{"malformed block attribute `verbose`"}},
 		{"empty body", "invalid-empty-body.md", false, []string{"empty executable block"}},
-		{"globals names", "invalid-globals-names.md", false, []string{
-			"invalid global name `bad-name`",
-			"invalid global name `9lives`",
-			"duplicate global `DUP`",
-			"`globals` value for `LIST` must be a scalar",
-		}},
-		{"non-runbook", "invalid-non-runbook.md", false, []string{"not a runbook"}},
-		{"spec version", "invalid-spec-2.md", false, []string{"unsupported spec version 2"}},
 		{"unclosed frontmatter", "invalid-unclosed-frontmatter.md", false, []string{"frontmatter is not closed"}},
 	}
 	for _, tt := range tests {
@@ -147,8 +120,8 @@ func TestBlockEndLine(t *testing.T) {
 		want  []int // expected EndLine per block, in document order
 		lines []int // expected Line per block
 	}{
-		{"embedded", "valid-block.md", []int{13}, []int{11}},
-		{"list items", "valid-list-items.md", []int{9, 15}, []int{7, 13}},
+		{"after frontmatter", "valid-flow.md", []int{9, 15}, []int{7, 13}},
+		{"list items", "valid-list-items.md", []int{5, 11}, []int{3, 9}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -172,7 +145,7 @@ func TestBlockEndLine(t *testing.T) {
 // block keeps its body verbatim and loads without diagnostics.
 func TestAtPathBodyIsOrdinaryCode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec\n@helper.sh\n```\n\nMy text.\n"
+	src := "```bash exec\n@helper.sh\n```\n\nMy text.\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
@@ -183,14 +156,14 @@ func TestAtPathBodyIsOrdinaryCode(t *testing.T) {
 	if len(res.Diagnostics) != 0 {
 		t.Fatalf("unexpected diagnostics: %+v", res.Diagnostics)
 	}
-	if b := res.Doc.Blocks[0]; b.Body != "@helper.sh" || b.Line != 5 || b.EndLine != 7 {
+	if b := res.Doc.Blocks[0]; b.Body != "@helper.sh" || b.Line != 1 || b.EndLine != 3 {
 		t.Fatalf("block body/line/end = %q/%d/%d", b.Body, b.Line, b.EndLine)
 	}
 }
 
 func TestBlockEndLineWithTrailingBlankBody(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec\necho hi\n\n```\n\nMy text.\n"
+	src := "```bash exec\necho hi\n\n```\n\nMy text.\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
@@ -201,8 +174,8 @@ func TestBlockEndLineWithTrailingBlankBody(t *testing.T) {
 	if len(res.Doc.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(res.Doc.Blocks))
 	}
-	if b := res.Doc.Blocks[0]; b.Line != 5 || b.BodyLine != 6 || b.EndLine != 8 {
-		t.Fatalf("block line/body/end = %d/%d/%d, want 5/6/8", b.Line, b.BodyLine, b.EndLine)
+	if b := res.Doc.Blocks[0]; b.Line != 1 || b.BodyLine != 2 || b.EndLine != 4 {
+		t.Fatalf("block line/body/end = %d/%d/%d, want 1/2/4", b.Line, b.BodyLine, b.EndLine)
 	}
 }
 
@@ -219,45 +192,53 @@ func TestValidListItemsOrder(t *testing.T) {
 	}
 }
 
-func TestResolveGlobals(t *testing.T) {
-	res := loadFixture(t, "valid-flow.md", false)
-	d := res.Doc
-
-	got, diags := d.ResolveGlobals(nil)
-	if len(diags) != 0 {
-		t.Fatalf("unexpected diagnostics: %v", diags)
-	}
-	if got["ENV"] != "staging" {
-		t.Fatalf("ENV = %q", got["ENV"])
-	}
-	if got["NOTE"] != "hello from frontmatter" {
-		t.Fatalf("NOTE = %q", got["NOTE"])
-	}
-	if _, present := got["JOB_ID"]; present {
-		t.Fatal("bare JOB_ID should start absent")
-	}
-
-	got, _ = d.ResolveGlobals(map[string]string{"ENV": "prod", "TYPO": "x"})
-	if got["ENV"] != "prod" {
-		t.Fatalf("ENV override = %q", got["ENV"])
-	}
-	var errs []Diagnostic
-	_, diags = d.ResolveGlobals(map[string]string{"TYPO": "x"})
-	for _, dg := range diags {
-		if dg.Severity == SeverityError {
-			errs = append(errs, dg)
+// Frontmatter is optional and only `title` means anything. Keys that used to
+// matter (type, spec, globals) are just metadata now: they change nothing and
+// raise no warning.
+func TestFrontmatterOnlyTitleMatters(t *testing.T) {
+	for _, src := range []string{
+		"---\ntitle: T\n---\n\n```bash exec\necho hi\n```\n",
+		"---\ntitle: T\ntype: runbook\nspec: 2\nglobals: {A: 1, bad-name: x}\nlayout: post\ntags: [a, b]\n---\n\n```bash exec\necho hi\n```\n",
+		"---\ntype: notes\n---\n\n```bash exec\necho hi\n```\n",
+		"---\n---\n\n```bash exec\necho hi\n```\n",
+		"```bash exec\necho hi\n```\n",
+	} {
+		path := filepath.Join(t.TempDir(), "doc.md")
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(errs) != 1 || !strings.Contains(errs[0].Message, "unknown global `TYPO`") {
-		t.Fatalf("expected unknown-global error, got %v", diags)
+		res, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Diagnostics) != 0 {
+			t.Errorf("%q: unexpected diagnostics: %+v", src, res.Diagnostics)
+		}
+		if len(res.Doc.Blocks) != 1 {
+			t.Errorf("%q: blocks = %d, want 1", src, len(res.Doc.Blocks))
+		}
 	}
 }
 
-func TestNonRunbookInert(t *testing.T) {
-	// A non-runbook document must collect no blocks (SPEC.md §2.1).
-	res := loadFixture(t, "invalid-non-runbook.md", false)
-	if len(res.Doc.Blocks) != 0 {
-		t.Fatalf("non-runbook collected %d blocks", len(res.Doc.Blocks))
+func TestFrontmatterTitleMustBeAString(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "doc.md")
+	if err := os.WriteFile(path, []byte("---\ntitle: [a, b]\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := Load(path)
+	if !res.HasErrors() || !strings.Contains(allMessages(res), "`title` must be a string") {
+		t.Fatalf("diagnostics = %+v", res.Diagnostics)
+	}
+}
+
+func TestFrontmatterMustBeAMapping(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "doc.md")
+	if err := os.WriteFile(path, []byte("---\n- a\n- b\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := Load(path)
+	if !res.HasErrors() || !strings.Contains(allMessages(res), "must be a YAML mapping") {
+		t.Fatalf("diagnostics = %+v", res.Diagnostics)
 	}
 }
 
@@ -265,7 +246,7 @@ func TestNonRunbookInert(t *testing.T) {
 // document, never the files its code refers to.
 func TestPreflightIgnoresCalledFiles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec\nsource scripts/does-not-exist.sh\n```\n"
+	src := "```bash exec\nsource scripts/does-not-exist.sh\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +264,7 @@ func TestPreflightIgnoresCalledFiles(t *testing.T) {
 // headings inside containers out of the document outline.
 func TestHeadingLines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# ATX\n\nSetext\n======\n\nTwo\nlines\n---\n\n#\n\n> ## Quoted\n\n- ## Listed\n"
+	src := "# ATX\n\nSetext\n======\n\nTwo\nlines\n---\n\n#\n\n> ## Quoted\n\n- ## Listed\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -292,10 +273,10 @@ func TestHeadingLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Heading{
-		{Level: 1, Text: "ATX", Line: 4, EndLine: 4},
-		{Level: 1, Text: "Setext", Line: 6, EndLine: 7},
-		{Level: 2, Text: "Two lines", Line: 9, EndLine: 11},
-		{Level: 1, Text: "", Line: 13, EndLine: 13},
+		{Level: 1, Text: "ATX", Line: 1, EndLine: 1},
+		{Level: 1, Text: "Setext", Line: 3, EndLine: 4},
+		{Level: 2, Text: "Two lines", Line: 6, EndLine: 8},
+		{Level: 1, Text: "", Line: 10, EndLine: 10},
 	}
 	if len(res.Doc.Headings) != len(want) {
 		t.Fatalf("headings = %d, want %d", len(res.Doc.Headings), len(want))
@@ -316,9 +297,8 @@ func TestFrontmatterYAMLErrors(t *testing.T) {
 		wantMsg    string
 	}{
 		{"unclosed flow sequence", "type: [runbook", 3, "did not find expected ',' or ']'"},
-		{"tab indentation", "type: runbook\n\tbad: tab", 3, "found a tab character that violates indentation"},
-		{"two values on one key", "type: runbook\nkey: value: other", 3, "mapping values are not allowed in this context"},
-		{"float spec", "type: runbook\nspec: 1.5", 3, "frontmatter `spec` must be an integer"},
+		{"tab indentation", "title: x\n\tbad: tab", 3, "found a tab character that violates indentation"},
+		{"two values on one key", "title: x\nkey: value: other", 3, "mapping values are not allowed in this context"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "doc.md")
@@ -348,9 +328,9 @@ func TestFrontmatterYAMLErrors(t *testing.T) {
 	}
 }
 
-// TestBlockAttributeDiagnostics: attribute syntax is checked by the spec
-// (errors), while which attributes exist is exmd's business (warnings that
-// never stop a runbook).
+// TestBlockAttributeDiagnostics: attribute syntax is checked (errors), while
+// which attributes exist is exmd's business (warnings that never stop a
+// document).
 func TestBlockAttributeDiagnostics(t *testing.T) {
 	for _, tc := range []struct {
 		name, fence string
@@ -367,7 +347,7 @@ func TestBlockAttributeDiagnostics(t *testing.T) {
 		{"old syntax", "bash:exec", SeverityError, "`bash:exec` is the old fence syntax; write `bash exec`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res := loadSource(t, "---\ntype: runbook\n---\n\n```"+tc.fence+"\necho hi\n```\n")
+			res := loadSource(t, "```"+tc.fence+"\necho hi\n```\n")
 			var found *Diagnostic
 			for i, d := range res.Diagnostics {
 				if strings.Contains(d.Message, tc.want) {
@@ -380,8 +360,8 @@ func TestBlockAttributeDiagnostics(t *testing.T) {
 			if found.Severity != tc.severity {
 				t.Fatalf("severity = %v, want %v", found.Severity, tc.severity)
 			}
-			if found.Line != 5 || found.Block != 1 {
-				t.Fatalf("diagnostic at line %d block %d, want line 5 block 1", found.Line, found.Block)
+			if found.Line != 1 || found.Block != 1 {
+				t.Fatalf("diagnostic at line %d block %d, want line 1 block 1", found.Line, found.Block)
 			}
 			if tc.severity == SeverityWarning && res.HasErrors() {
 				t.Fatalf("a warning-only attribute made the document fail: %+v", res.Diagnostics)
@@ -392,7 +372,7 @@ func TestBlockAttributeDiagnostics(t *testing.T) {
 
 // TestTailAttribute: a valid tail=N is clean and readable from the block.
 func TestTailAttribute(t *testing.T) {
-	res := loadSource(t, "---\ntype: runbook\n---\n\n```bash exec tail=6\necho hi\n```\n\n```bash exec\necho\n```\n")
+	res := loadSource(t, "```bash exec tail=6\necho hi\n```\n\n```bash exec\necho\n```\n")
 	if len(res.Diagnostics) != 0 {
 		t.Fatalf("unexpected diagnostics: %+v", res.Diagnostics)
 	}

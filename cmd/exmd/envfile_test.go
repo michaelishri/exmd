@@ -8,12 +8,11 @@ import (
 	"testing"
 
 	"github.com/michaelishri/exmd/internal/config"
-	"github.com/michaelishri/exmd/internal/doc"
 	"github.com/michaelishri/exmd/internal/dotenv"
 	"github.com/michaelishri/exmd/internal/session"
 )
 
-const envDocSource = "---\ntype: runbook\nglobals: {TOKEN: \"default\"}\n---\n# T\n\n```bash exec\necho hi\n```\n"
+const envDocSource = "# T\n\n```bash exec\necho hi\n```\n"
 
 // envSandbox gives a test an empty config dir, a document in its own
 // directory, and a separate working directory to run from. Returns both.
@@ -50,33 +49,16 @@ func TestParseEnvFileFlags(t *testing.T) {
 		args     []string
 		wantRest []string
 		want     envFileOpts
-		wantErr  string
 	}{
-		{"none", []string{"doc"}, []string{"doc"}, envFileOpts{}, ""},
-		{"no-env-file", []string{"doc", "--no-env-file"}, []string{"doc"}, envFileOpts{disabled: true}, ""},
-		{"no-env-file first", []string{"--no-env-file", "doc"}, []string{"doc"}, envFileOpts{disabled: true}, ""},
-		{"env-file separate", []string{"doc", "--env-file", "x.env"}, []string{"doc"}, envFileOpts{paths: []string{"x.env"}}, ""},
-		{"env-file equals", []string{"--env-file=x.env", "doc"}, []string{"doc"}, envFileOpts{paths: []string{"x.env"}}, ""},
-		{"env-file single dash", []string{"-env-file", "x.env", "doc"}, []string{"doc"}, envFileOpts{paths: []string{"x.env"}}, ""},
-		{"env-file repeated keeps all in order", []string{"--env-file", "a", "--env-file", "b", "doc"}, []string{"doc"}, envFileOpts{paths: []string{"a", "b"}}, ""},
-		{"env-file spellings mixed", []string{"--env-file=a", "doc", "-env-file", "b", "--env-file", "c"}, []string{"doc"}, envFileOpts{paths: []string{"a", "b", "c"}}, ""},
-		{"empty path among others", []string{"--env-file", "a", "--env-file="}, nil, envFileOpts{}, "requires a path"},
-		{"mixed with other flags", []string{"--set", "A=1", "doc", "--no-env-file", "--theme", "nord"}, []string{"--set", "A=1", "doc", "--theme", "nord"}, envFileOpts{disabled: true}, ""},
-		{"missing path", []string{"doc", "--env-file"}, nil, envFileOpts{}, "requires a value"},
-		{"empty path", []string{"doc", "--env-file="}, nil, envFileOpts{}, "requires a path"},
-		{"both flags", []string{"doc", "--env-file", "x", "--no-env-file"}, nil, envFileOpts{}, "cannot be used together"},
+		{"none", []string{"doc"}, []string{"doc"}, envFileOpts{}},
+		{"no-env-file", []string{"doc", "--no-env-file"}, []string{"doc"}, envFileOpts{disabled: true}},
+		{"no-env-file first", []string{"--no-env-file", "doc"}, []string{"doc"}, envFileOpts{disabled: true}},
+		{"mixed with other flags", []string{"--set", "A=1", "doc", "--no-env-file", "--theme", "nord"}, []string{"--set", "A=1", "doc", "--theme", "nord"}, envFileOpts{disabled: true}},
+		// --env-file is gone: it is left for the caller to reject as unknown.
+		{"env-file is not a flag", []string{"doc", "--env-file", "x.env"}, []string{"doc", "--env-file", "x.env"}, envFileOpts{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rest, got, err := parseEnvFileFlags(tc.args)
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want it to contain %q", err, tc.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			rest, got := parseEnvFileFlags(tc.args)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("opts = %+v, want %+v", got, tc.want)
 			}
@@ -186,113 +168,6 @@ func TestResolveHostEnvOptOut(t *testing.T) {
 			t.Fatalf("got %+v, %v", he, err)
 		}
 	})
-	t.Run("explicit path beats config off", func(t *testing.T) {
-		_, cwd := envSandbox(t)
-		setLoadEnvFile(t, false)
-		writeEnvFile(t, cwd, "custom.env", "A=1\n")
-		writeEnvFile(t, cwd, ".env", "B=2\n")
-		he, err := resolveHostEnv(envFileOpts{paths: []string{"custom.env"}}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !he.report.PrefOff || len(he.report.Entries) != 0 || he.report.Note != "turned off in settings" {
-			t.Errorf("custom.env must not turn ./.env back on: %+v", he.report)
-		}
-		if he.notice != "loaded 1 variable(s) from custom.env" {
-			t.Errorf("notice = %q", he.notice)
-		}
-	})
-	t.Run("naming ./.env beats config off", func(t *testing.T) {
-		_, cwd := envSandbox(t)
-		setLoadEnvFile(t, false)
-		writeEnvFile(t, cwd, ".env", "A=1\n")
-		he, err := resolveHostEnv(envFileOpts{paths: []string{"./.env"}}, nil)
-		if err != nil || !reflect.DeepEqual(he.env, []string{"A=1"}) || !he.report.Explicit {
-			t.Fatalf("got %+v, %v", he, err)
-		}
-	})
-}
-
-func TestResolveHostEnvExtraFilesLayerOnTopOfDotEnv(t *testing.T) {
-	_, cwd := envSandbox(t)
-	writeEnvFile(t, cwd, ".env", "FROM=default\nONLY_DOT=1\n")
-	dir := t.TempDir()
-	prod := filepath.Join(dir, "prod.env")
-	extra := filepath.Join(dir, "extra.env")
-	writeEnvFile(t, dir, "prod.env", "FROM=prod\nPROD=1\n")
-	writeEnvFile(t, dir, "extra.env", "FROM=extra\n")
-
-	he, err := resolveHostEnv(envFileOpts{paths: []string{prod, extra}}, []string{"HOME=/h"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// ./.env stays host environment; --env-file variables are globals.
-	if !reflect.DeepEqual(he.env, []string{"HOME=/h", "FROM=default", "ONLY_DOT=1"}) {
-		t.Errorf("env = %v", he.env)
-	}
-	var sources []string
-	for _, l := range he.layers {
-		sources = append(sources, l.Source)
-		if l.Declare != (l.Source != "shell" && l.Source != ".env") {
-			t.Errorf("layer %s: Declare = %v", l.Source, l.Declare)
-		}
-	}
-	if want := []string{"shell", ".env", prod, extra}; !reflect.DeepEqual(sources, want) {
-		t.Errorf("layer order = %v, want %v", sources, want)
-	}
-	for _, want := range []string{"from .env", "from " + prod, "from " + extra} {
-		if !strings.Contains(he.notice, want) {
-			t.Errorf("notice %q is missing %q", he.notice, want)
-		}
-	}
-}
-
-func TestResolveHostEnvMissingExtraFileIsAnError(t *testing.T) {
-	_, cwd := envSandbox(t)
-	writeEnvFile(t, cwd, "ok.env", "A=1\n")
-	if _, err := resolveHostEnv(envFileOpts{paths: []string{"ok.env", filepath.Join(cwd, "absent.env")}}, nil); err == nil {
-		t.Fatal("a missing --env-file must be an error")
-	}
-}
-
-func TestResolveHostEnvExtraFileBlockedNames(t *testing.T) {
-	_, cwd := envSandbox(t)
-	writeEnvFile(t, cwd, "x.env", "PATH=/evil\nOK=1\n")
-	he, err := resolveHostEnv(envFileOpts{paths: []string{"x.env"}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := he.layers[len(he.layers)-1]
-	if !reflect.DeepEqual(last.Vars, []doc.EnvVar{{Name: "OK", Value: "1"}}) {
-		t.Errorf("vars = %v; PATH must be dropped", last.Vars)
-	}
-	if !strings.Contains(he.notice, "ignored PATH") || strings.Contains(he.notice, "evil") {
-		t.Errorf("notice = %q", he.notice)
-	}
-}
-
-func TestResolveHostEnvShellLayerIsFirst(t *testing.T) {
-	envSandbox(t)
-	he, err := resolveHostEnv(envFileOpts{}, []string{"A=1", "B=x=y"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := doc.EnvLayer{Source: "shell", Vars: []doc.EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: "x=y"}}}
-	if !reflect.DeepEqual(he.layers[0], want) {
-		t.Errorf("layer 0 = %+v, want %+v", he.layers[0], want)
-	}
-}
-
-func TestResolveHostEnvRepeatedDotEnvLoadsOnce(t *testing.T) {
-	_, cwd := envSandbox(t)
-	writeEnvFile(t, cwd, ".env", "A=1\n")
-	he, err := resolveHostEnv(envFileOpts{paths: []string{".env", filepath.Join(cwd, ".env")}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(he.layers) != 2 || he.notice != "loaded 1 variable(s) from .env" {
-		t.Errorf("layers = %d, notice = %q", len(he.layers), he.notice)
-	}
 }
 
 func TestResolveHostEnvErrors(t *testing.T) {
@@ -354,7 +229,7 @@ func TestMalformedEnvFileStopsBeforeViewer(t *testing.T) {
 	for _, args := range [][]string{{docPath}, {docPath, "--resume"}} {
 		if len(args) == 2 {
 			snap := &session.Snapshot{Version: session.FormatVersion, DocPath: docPath, BlockSel: -1}
-			if err := session.Save(docPath, snap); err != nil {
+			if err := session.Save(snap); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -385,29 +260,24 @@ func TestEnvFileOptOutsSkipMalformedFile(t *testing.T) {
 	if code != 2 || !strings.Contains(errOut, needsTerminal) {
 		t.Errorf("load_env_file: false: exit %d, stderr %q", code, errOut)
 	}
-
-	_, errOut, code = runCaptured(t, docPath, "--env-file", ".env")
-	if code != 2 || !strings.Contains(errOut, ".env:1:") {
-		t.Errorf("--env-file overrides the preference: exit %d, stderr %q", code, errOut)
-	}
 }
 
-func TestEnvFileFlagErrors(t *testing.T) {
-	docPath, _ := envSandbox(t)
-
-	_, errOut, code := runCaptured(t, docPath, "--env-file", "missing.env")
-	if code != 2 || !strings.Contains(errOut, "missing.env") || strings.Contains(errOut, needsTerminal) {
-		t.Errorf("missing --env-file: exit %d, stderr %q", code, errOut)
+// --env-file no longer exists: a state file takes its place.
+func TestEnvFileFlagIsGone(t *testing.T) {
+	docPath, cwd := envSandbox(t)
+	writeEnvFile(t, cwd, "x.env", "A=1\n")
+	for _, args := range [][]string{
+		{docPath, "--env-file", "x.env"},
+		{"--env-file", "x.env", docPath},
+		{docPath, "--env-file=x.env"},
+	} {
+		_, errOut, code := runCaptured(t, args...)
+		if code != 2 || strings.Contains(errOut, needsTerminal) {
+			t.Errorf("%v: exit %d, stderr %q; want a usage error", args, code, errOut)
+		}
 	}
-
-	_, errOut, code = runCaptured(t, docPath, "--env-file", "a", "--no-env-file")
-	if code != 2 || !strings.Contains(errOut, "cannot be used together") {
-		t.Errorf("both flags: exit %d, stderr %q", code, errOut)
-	}
-
-	_, errOut, code = runCaptured(t, docPath, "--env-file")
-	if code != 2 || !strings.Contains(errOut, "requires a value") {
-		t.Errorf("--env-file without a path: exit %d, stderr %q", code, errOut)
+	if strings.Contains(usage, "--env-file") || strings.Contains(resumeUsage, "--env-file") {
+		t.Error("the help still mentions --env-file")
 	}
 }
 
@@ -417,36 +287,6 @@ func TestFlagsMayPrecedeDocument(t *testing.T) {
 	_, errOut, code := runCaptured(t, "--no-env-file", docPath)
 	if code != 2 || !strings.Contains(errOut, needsTerminal) {
 		t.Errorf("--no-env-file first: exit %d, stderr %q", code, errOut)
-	}
-
-	writeEnvFile(t, cwd, ".env", "B=1\n")
-	writeEnvFile(t, cwd, "custom.env", "A=1\n")
-	for _, args := range [][]string{
-		{"--env-file", "custom.env", docPath},
-		{"--env-file=custom.env", docPath},
-		{"--env-file", "custom.env", "--env-file=.env", docPath},
-		{docPath, "--env-file", "custom.env", "--env-file", "custom.env"},
-	} {
-		_, errOut, code := runCaptured(t, args...)
-		if code != 2 || !strings.Contains(errOut, needsTerminal) {
-			t.Errorf("%v: exit %d, stderr %q; want to reach the terminal check", args, code, errOut)
-		}
-	}
-}
-
-// TestSecondEnvFileProblemsStopBeforeViewer: every --env-file is checked, not
-// just the first.
-func TestSecondEnvFileProblemsStopBeforeViewer(t *testing.T) {
-	docPath, cwd := envSandbox(t)
-	writeEnvFile(t, cwd, "good.env", "A=1\n")
-	writeEnvFile(t, cwd, "bad.env", "A=1\nBROKEN\n")
-	_, errOut, code := runCaptured(t, docPath, "--env-file", "good.env", "--env-file", "bad.env")
-	if code != 2 || !strings.Contains(errOut, "bad.env:2:") || strings.Contains(errOut, needsTerminal) {
-		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-	_, errOut, code = runCaptured(t, docPath, "--env-file", "good.env", "--env-file", "nope.env")
-	if code != 2 || !strings.Contains(errOut, "nope.env") || strings.Contains(errOut, needsTerminal) {
-		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }
 
@@ -458,7 +298,6 @@ func TestHeadlessVerbsNeverReadEnvFile(t *testing.T) {
 	for _, args := range [][]string{
 		{"check", docPath},
 		{"list", docPath},
-		{"globals", docPath},
 		{"print", docPath, "--width", "60"},
 	} {
 		out, errOut, code := runCaptured(t, args...)
@@ -472,7 +311,7 @@ func TestHeadlessVerbsNeverReadEnvFile(t *testing.T) {
 }
 
 func TestUsageMentionsEnvFile(t *testing.T) {
-	for _, want := range []string{"--env-file PATH", "--no-env-file", "./.env", "load_env_file", "repeated"} {
+	for _, want := range []string{"--no-env-file", "./.env", "load_env_file"} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage is missing %q", want)
 		}
@@ -491,7 +330,7 @@ func TestResolveHostEnvReport(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := he.report
-		if r.Source != ".env" || r.Note != "" || r.Explicit || r.PrefOff {
+		if r.Source != ".env" || r.Note != "" || r.PrefOff {
 			t.Errorf("report = %+v", r)
 		}
 		got := map[string]dotenv.Status{}
@@ -501,14 +340,6 @@ func TestResolveHostEnvReport(t *testing.T) {
 		want := map[string]dotenv.Status{"A": dotenv.StatusOverrides, "B": dotenv.StatusLoaded, "PATH": dotenv.StatusBlocked}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("statuses = %v, want %v", got, want)
-		}
-	})
-	t.Run("extra file", func(t *testing.T) {
-		_, cwd := envSandbox(t)
-		writeEnvFile(t, cwd, "x.env", "A=1\n")
-		he, err := resolveHostEnv(envFileOpts{paths: []string{"x.env"}}, nil)
-		if err != nil || he.report.Source != ".env" || he.report.Explicit {
-			t.Fatalf("report = %+v, err = %v; an extra file is not the .env section", he.report, err)
 		}
 	})
 	t.Run("missing default", func(t *testing.T) {
