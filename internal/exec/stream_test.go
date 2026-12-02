@@ -120,7 +120,9 @@ func TestPythonUnbufferedKeepsSemantics(t *testing.T) {
 }
 
 // TestPythonCancelKeepsPartialOutput: output printed before a cancel has
-// already been delivered, and the block is reported as interrupted.
+// already been delivered, and the block is reported as interrupted. print
+// writes the text and its newline separately, so a cancel on the first chunk
+// may land before the newline; only the text is guaranteed.
 func TestPythonCancelKeepsPartialOutput(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.md")
@@ -148,7 +150,7 @@ func TestPythonCancelKeepsPartialOutput(t *testing.T) {
 	}()
 	select {
 	case r := <-done:
-		if r == nil || r.Failed == nil || !r.Interrupted || out.String() != "partial\n" {
+		if r == nil || r.Failed == nil || !r.Interrupted || !strings.HasPrefix(out.String(), "partial") {
 			t.Fatalf("result=%+v out=%q", r, out.String())
 		}
 	case <-time.After(20 * time.Second):
