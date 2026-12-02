@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/michaelishri/exmd/internal/doc"
+	"github.com/michaelishri/exmd/internal/statefile"
 )
 
 const (
@@ -23,14 +24,17 @@ const (
 
 // Options configures a run.
 type Options struct {
-	// Overrides are launch-time overrides for declared globals (§2.2);
-	// overriding an undeclared name is refused.
-	Overrides map[string]string
+	// Vars are the variables the run manages, with their starting values:
+	// the names and values of the state file, plus any set at launch. Only
+	// these names flow from block to block; a block that exports any other
+	// name gets a warning and the export is ignored. Their values replace
+	// the host environment's for the whole run.
+	Vars map[string]string
 
-	// HostEnv is the host environment snapshot (§4.2); nil → os.Environ().
+	// HostEnv is the host environment snapshot; nil → os.Environ().
 	HostEnv []string
 
-	// Stdout and Stderr receive block output live (§4.8); nil → discarded.
+	// Stdout and Stderr receive block output live ; nil → discarded.
 	Stdout io.Writer
 	Stderr io.Writer
 
@@ -38,7 +42,7 @@ type Options struct {
 	Events func(Event)
 }
 
-// RunResult reports how a run ended (§4.7).
+// RunResult reports how a run ended.
 type RunResult struct {
 	// BlocksRun counts attempted blocks, including a failing one.
 	BlocksRun int
@@ -49,14 +53,14 @@ type RunResult struct {
 	ExitStatus int // status of the failing block (-1 when signal-killed)
 
 	// Interrupted is true when the run was cancelled: the current block was
-	// terminated (§4.7) and the run stopped there.
+	// terminated and the run stopped there.
 	Interrupted bool
 
-	// Warnings collects closed-world notices (§4.4), one per name per block.
+	// Warnings collects closed-world notices, one per name per block.
 	Warnings []string
 
-	// Globals is a snapshot of the global state where the run stopped.
-	Globals map[string]string
+	// Vars is a snapshot of the managed variables where the run stopped.
+	Vars map[string]string
 }
 
 // BlockResult reports one block's execution via Session.RunNext.
@@ -66,19 +70,19 @@ type BlockResult struct {
 	Done   bool // no more blocks to run
 }
 
-// Session executes a document block by block, carrying the global state
-// (§4.3) between them. Interfaces drive it directly — RunNext for
+// Session executes a document block by block, carrying the managed
+// variables between them. Interfaces drive it directly — RunNext for
 // step-through, the Run convenience for whole-document runs.
 //
 // A Session is not safe for concurrent use; interfaces MUST only touch it
 // while no RunNext is in flight.
 type Session struct {
-	d        *doc.Document
-	opts     Options
-	declared map[string]struct{}
-	globals  map[string]string
-	hostEnv  []string
-	tmpDir   string
+	d       *doc.Document
+	opts    Options
+	managed map[string]struct{}
+	vars    map[string]string
+	hostEnv []string
+	tmpDir  string
 
 	next        int // index of the next block to run
 	blocksRun   int
@@ -96,10 +100,9 @@ type Session struct {
 	emitMu sync.Mutex
 }
 
-// NewSession resolves launch-time overrides (§2.2), stages the harnesses,
-// and prepares to execute blocks in order.
+// NewSession stages the harnesses and prepares to execute blocks in order.
 func NewSession(d *doc.Document, opts Options) (*Session, error) {
-	return newSession(d, opts, nil)
+	return newSession(d, opts)
 }
 
 // send delivers an event under a lock so consumers never see concurrent
@@ -118,16 +121,16 @@ func (s *Session) Remaining() int {
 	return len(s.d.Blocks) - s.next
 }
 
-// Globals returns a snapshot of the current global state.
-func (s *Session) Globals() map[string]string {
-	out := make(map[string]string, len(s.globals))
-	for name, val := range s.globals {
+// Vars returns a snapshot of the managed variables.
+func (s *Session) Vars() map[string]string {
+	out := make(map[string]string, len(s.vars))
+	for name, val := range s.vars {
 		out[name] = val
 	}
 	return out
 }
 
-// Warnings returns the closed-world notices accumulated so far (§4.4).
+// Warnings returns the closed-world notices accumulated so far.
 func (s *Session) Warnings() []string {
 	return append([]string(nil), s.warnings...)
 }
@@ -138,7 +141,7 @@ func (s *Session) Result() *RunResult {
 		BlocksRun:   s.blocksRun,
 		Interrupted: s.interrupted,
 		Warnings:    s.Warnings(),
-		Globals:     s.Globals(),
+		Vars:        s.Vars(),
 	}
 	if s.lastFailed != nil {
 		res.Failed = s.lastFailed
@@ -157,13 +160,13 @@ func (s *Session) Close() {
 	os.RemoveAll(s.tmpDir)
 }
 
-// RunNext executes the next block in document order (§4.1). It emits the
-// start/output/end observations plus the initial and post-harvest globals
-// snapshots (§4.8), and applies the harvest delta before the block's status
-// is evaluated (§4.3, §4.7).
+// RunNext executes the next block in document order. It emits the
+// start/output/end observations plus the initial and post-harvest variable
+// snapshots, and applies the harvest delta before the block's status is
+// evaluated.
 //
 // Cancelling ctx terminates the current process group — SIGTERM, then
-// SIGKILL after a grace period (§4.7) — and the run stops there.
+// SIGKILL after a grace period — and the run stops there.
 func (s *Session) RunNext(ctx context.Context, emit func(Event)) BlockResult {
 	if s.closed || s.next >= len(s.d.Blocks) {
 		return BlockResult{Done: true}
@@ -172,8 +175,8 @@ func (s *Session) RunNext(ctx context.Context, emit func(Event)) BlockResult {
 }
 
 // RunBlock executes the block at index (0-based), regardless of the
-// session's position. It uses the session's current global state, so a
-// harvest from an earlier block is visible (§4.3); afterwards the session
+// session's position. It uses the session's current variables, so a
+// harvest from an earlier block is visible; afterwards the session
 // continues after the block.
 func (s *Session) RunBlock(ctx context.Context, index int, emit func(Event)) BlockResult {
 	if s.closed || index < 0 || index >= len(s.d.Blocks) {
@@ -192,7 +195,7 @@ func (s *Session) executeAndAdvance(ctx context.Context, index int, emit func(Ev
 	}
 	if !s.emittedInitial {
 		s.emittedInitial = true
-		s.send(emit, Event{Kind: EventGlobals, Globals: s.Globals()})
+		s.send(emit, Event{Kind: EventVars, Vars: s.Vars()})
 	}
 
 	s.blockKilled = false
@@ -205,7 +208,7 @@ func (s *Session) executeAndAdvance(ctx context.Context, index int, emit func(Ev
 	s.send(emit, Event{Kind: EventBlockEnd, Block: b, Status: status})
 
 	// A cancelled block can exit 0 (e.g. a SIGTERM trap), so the kill flag —
-	// not just the status — decides whether the run stops here (§4.7).
+	// not just the status — decides whether the run stops here.
 	if status != 0 || s.blockKilled {
 		s.lastFailed = b
 		s.lastStatus = status
@@ -216,19 +219,19 @@ func (s *Session) executeAndAdvance(ctx context.Context, index int, emit func(Ev
 	return BlockResult{Block: b, Status: status}
 }
 
-// warn records a closed-world notice and emits it (§4.4).
+// warn records a closed-world notice and emits it.
 func (s *Session) warn(emit func(Event), format string, args ...interface{}) {
 	msg := fmt.Sprintf(format, args...)
 	s.warnings = append(s.warnings, msg)
 	s.send(emit, Event{Kind: EventWarning, Message: msg})
 }
 
-// executeBlock executes one block (§4.2–§4.6) and applies its harvest delta
-// before its status is evaluated (§4.3, §4.7).
+// executeBlock executes one block and applies its harvest delta before its
+// status is evaluated.
 func (s *Session) executeBlock(ctx context.Context, b *doc.Block, emit func(Event)) int {
 	adapter, ok := Lookup(b.Lang)
 	if !ok {
-		// Pre-flight (§5.3) prevents this; fail loudly if a caller skipped it.
+		// Pre-flight prevents this; fail loudly if a caller skipped it.
 		s.warn(emit, "no adapter for language `%s`", b.Lang)
 		return exitNoAdapter
 	}
@@ -242,7 +245,7 @@ func (s *Session) executeBlock(ctx context.Context, b *doc.Block, emit func(Even
 		return status
 	}
 
-	envIn := compose(s.hostEnv, s.declared, s.globals)
+	envIn := compose(s.hostEnv, s.managed, s.vars)
 	childEnv := make([]string, 0, len(envIn)+2)
 	childEnv = append(childEnv, envIn...)
 	childEnv = append(childEnv,
@@ -261,7 +264,7 @@ func (s *Session) executeBlock(ctx context.Context, b *doc.Block, emit func(Even
 	status = s.waitFor(ctx, cmd, waitCh)
 
 	s.harvest(b, childEnv, envOut, emit)
-	s.send(emit, Event{Kind: EventGlobals, Globals: s.Globals()})
+	s.send(emit, Event{Kind: EventVars, Vars: s.Vars()})
 	return status
 }
 
@@ -287,12 +290,12 @@ func (s *Session) stageEnvOut(b *doc.Block, emit func(Event)) (string, int) {
 }
 
 // command builds the process for one block. It runs in its own process group
-// so cancellation can stop the harness and all its children (§4.7).
+// so cancellation can stop the harness and all its children.
 func (s *Session) command(b *doc.Block, adapter Adapter, childEnv []string, emit func(Event)) *osexec.Cmd {
 	cmd := adapter.command(s.tmpDir)
-	cmd.Dir = s.d.Dir // blocks run in docdir (§4.2)
+	cmd.Dir = s.d.Dir // blocks run in the document's directory
 	cmd.Env = childEnv
-	cmd.Stdin = nil // empty stream: runbooks are non-interactive (§4.6)
+	cmd.Stdin = nil // empty stream: blocks are non-interactive
 	cmd.Stdout = s.writer(b, StreamStdout, emit)
 	cmd.Stderr = s.writer(b, StreamStderr, emit)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -303,7 +306,7 @@ func (s *Session) command(b *doc.Block, adapter Adapter, childEnv []string, emit
 }
 
 // waitFor waits for a block. On cancellation it terminates the process group:
-// SIGTERM first, then SIGKILL after a grace period (§4.7).
+// SIGTERM first, then SIGKILL after a grace period.
 func (s *Session) waitFor(ctx context.Context, cmd *osexec.Cmd, waitCh <-chan error) int {
 	status := 0
 	select {
@@ -336,9 +339,10 @@ func (s *Session) waitFor(ctx context.Context, cmd *osexec.Cmd, waitCh <-chan er
 	return status
 }
 
-// harvest applies the block's environment delta to the globals (§4.3): the
-// closed world keeps undeclared names out (§4.4), removals propagate, and
-// the delta applies even when the block failed (§4.7).
+// harvest applies the block's environment delta to the managed variables:
+// names the run does not manage stay out, an unset leaves the name set to an
+// empty string (the state file keeps its line), and the delta applies even
+// when the block failed.
 func (s *Session) harvest(b *doc.Block, childEnv []string, envOut string, emit func(Event)) {
 	data, err := os.ReadFile(envOut)
 	var dump []string
@@ -358,27 +362,27 @@ func (s *Session) harvest(b *doc.Block, childEnv []string, envOut string, emit f
 	set, removed := diffEnv(childEnv, dump[:len(dump)-1])
 
 	for _, name := range sortedKeys(set) {
-		if _, managed := shellManaged[name]; managed {
-			continue // interpreter infrastructure, never document state (§5.1.6)
+		if _, reserved := statefile.Reserved(name); reserved {
+			continue // interpreter infrastructure, never state
 		}
-		if _, declared := s.declared[name]; declared {
-			s.globals[name] = set[name]
+		if _, managed := s.managed[name]; managed {
+			s.vars[name] = set[name]
 			continue
 		}
-		s.warn(emit, "exported undeclared variable %s (ignored)", name)
+		s.warn(emit, "exported %s is not in the state file (ignored)", name)
 	}
 	for _, name := range removed {
-		if _, managed := shellManaged[name]; managed {
+		if _, reserved := statefile.Reserved(name); reserved {
 			continue
 		}
-		if _, declared := s.declared[name]; declared {
-			delete(s.globals, name)
+		if _, managed := s.managed[name]; managed {
+			s.vars[name] = ""
 		}
 	}
 }
 
 // writer returns the destination for a block's stream: the caller's writer
-// plus, when events are enabled, an observation tap (§4.8).
+// plus, when events are enabled, an observation tap.
 func (s *Session) writer(b *doc.Block, st Stream, emit func(Event)) io.Writer {
 	out := s.opts.writerFor(st)
 	if emit == nil {
@@ -415,10 +419,9 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Run executes the document's blocks in order (§4.1) and returns how it
-// ended. I/O errors — and refusal via an undeclared override — return an
-// error; block failures are reported in the result. Cancelling ctx stops
-// the run at the current block (§4.7).
+// Run executes the document's blocks in order and returns how it
+// ended. I/O errors return an error; block failures are reported in the
+// result. Cancelling ctx stops the run at the current block.
 func Run(ctx context.Context, d *doc.Document, opts Options) (*RunResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -436,11 +439,11 @@ func Run(ctx context.Context, d *doc.Document, opts Options) (*RunResult, error)
 	}
 	for {
 		if ctx.Err() != nil {
-			break // §4.7: a cancelled run stops immediately
+			break // a cancelled run stops immediately
 		}
 		res := s.RunNext(ctx, emit)
 		if res.Done || s.lastFailed != nil {
-			break // §4.7: stop at the first failure
+			break // stop at the first failure
 		}
 	}
 	return s.Result(), nil

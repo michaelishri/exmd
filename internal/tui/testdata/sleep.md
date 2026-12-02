@@ -1,8 +1,3 @@
----
-type: runbook
-globals: {VALUE}
----
-
 ## slow
 
 ```bash exec

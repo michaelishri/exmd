@@ -236,9 +236,7 @@ func TestSelectionKeepsTextColumn(t *testing.T) {
 // remains excluded from the heading entries.
 func TestOutlineTitlePrefersFrontmatter(t *testing.T) {
 	src := `---
-type: runbook
 title: Fixture
-spec: 1
 ---
 
 Intro prose before any heading.
@@ -274,12 +272,7 @@ More text after the h1.
 // TestOutlineTitleFallsBackToH1 checks documents with an h1 but no
 // frontmatter title: the h1 is used as before.
 func TestOutlineTitleFallsBackToH1(t *testing.T) {
-	src := `---
-type: runbook
-spec: 1
----
-
-# Find and Replace
+	src := `# Find and Replace
 
 ## Steps
 `
@@ -355,8 +348,8 @@ func TestTitleRowIsSelectable(t *testing.T) {
 // back to the document title (frontmatter, else file name).
 func TestOutlineTitleFallback(t *testing.T) {
 	m := newViewerFromDoc(t, 120, 40, "../../internal/doc/testdata/valid-flow.md", nil)
-	if m.outline.title != "Flow globals" {
-		t.Fatalf("sidebar title = %q, want the frontmatter title %q", m.outline.title, "Flow globals")
+	if m.outline.title != "Flow" {
+		t.Fatalf("sidebar title = %q, want the frontmatter title %q", m.outline.title, "Flow")
 	}
 }
 

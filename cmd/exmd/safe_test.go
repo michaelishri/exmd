@@ -54,44 +54,57 @@ func assertNoControl(t *testing.T, label, s string) {
 }
 
 // TestCLINeutralizesDocumentControlCharacters checks every headless verb
-// against a document whose metadata and content carry escape sequences.
+// against a document and a state file that carry escape sequences.
 func TestCLINeutralizesDocumentControlCharacters(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := t.TempDir()
-	src := "---\ntype: runbook\nglobals:\n  EVIL: \"x\\e]52;c;aGk=\\a\"\n\"bogus\\e[2J\": 1\n---\n" +
+	src := "---\ntitle: \"T\\e]0;x\\a\"\n---\n" +
 		"# Head \x1b]0;title\x07\n\n" +
 		"```bash exec\n@scr\x1b[1mipt.sh\n```\n\n" +
-		"```bash exec bad\x07attr\necho hi\n```\n"
+		"```bash exec bad\x1b[2Jattr\necho hi\n```\n"
 	path := filepath.Join(dir, "doc.md")
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A document that loads cleanly, so print goes on to draw its heading.
+	clean := filepath.Join(dir, "clean.md")
+	if err := os.WriteFile(clean, []byte("# Head \x1b]0;title\x07\n\ntext \x1b[2Jhere\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	statePath := filepath.Join(dir, "run.env")
+	if err := os.WriteFile(statePath, []byte("EVIL=x\x1b]52;c;aGk=\x07y\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, args := range [][]string{
 		{"check", path},
+		{"check", path, "--state", statePath},
 		{"list", path},
-		{"globals", path},
-		{"globals", path, "--set", "EVIL=y\x1b]52;c;aGk=\x07"},
+		{"state", path, "--state", statePath},
+		{"state", path, "--set", "EVIL=y\x1b]52;c;aGk=\x07"},
 		{"print", path, "--width", "60"},
+		{"print", clean, "--width", "60"},
 	} {
 		out, errOut, _ := runCaptured(t, args...)
 		label := strings.Join(args[:1], " ")
 		assertNoControl(t, label+" stdout", out)
 		assertNoControl(t, label+" stderr", errOut)
-		if !strings.Contains(out+errOut, "^[") {
+		// check and print strip or report escapes in their own way; list and
+		// state show them, made visible.
+		if (args[0] == "list" || args[0] == "state") && !strings.Contains(out+errOut, "^[") {
 			t.Errorf("%s: expected a visible ^[ marker, got:\n%s%s", label, out, errOut)
 		}
 	}
 }
 
 // TestOpenAndResumeRunPreflight: the viewer and --resume refuse a document
-// whose script or interpreter is missing before anything can run (SPEC.md
-// §5.3), with the same diagnostics as `exmd check`.
+// whose script or interpreter is missing before anything can run, with the
+// same diagnostics as `exmd check`.
 func TestOpenAndResumeRunPreflight(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```ruby exec\nputs 1\n```\n"
+	src := "# T\n\n```ruby exec\nputs 1\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +112,7 @@ func TestOpenAndResumeRunPreflight(t *testing.T) {
 		if len(args) == 2 {
 			// A saved session must exist for --resume to reach the document.
 			snap := &session.Snapshot{Version: session.FormatVersion, DocPath: path, BlockSel: -1}
-			if err := session.Save(path, snap); err != nil {
+			if err := session.Save(snap); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -141,7 +154,7 @@ func TestCLIFlagHandling(t *testing.T) {
 // written on its fence.
 func TestListShowsAttributes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec tail=6 title=\"Deploy it\"\necho hi\n```\n\n```python exec\nprint(1)\n```\n"
+	src := "```bash exec tail=6 title=\"Deploy it\"\necho hi\n```\n\n```python exec\nprint(1)\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -12,9 +13,21 @@ import (
 	"github.com/michaelishri/exmd/internal/theme"
 )
 
+// newViewer opens the demo document, run against a copy of its state template
+// with JOB_NAME set the way --set would.
 func newViewer(t *testing.T, w, h int) Model {
 	t.Helper()
-	return newViewerFromDoc(t, w, h, "../../examples/demo/demo.md", map[string]string{"JOB_NAME": "nightly"})
+	res, err := doc.Load("../../examples/demo/demo.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	template, err := os.ReadFile("../../examples/demo/demo.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := withState(t, New(res, map[string]string{"JOB_NAME": "nightly"}), string(template))
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	return mm.(Model)
 }
 
 func newViewerFromDoc(t *testing.T, w, h int, path string, overrides map[string]string) Model {

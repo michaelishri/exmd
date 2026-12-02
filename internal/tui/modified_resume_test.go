@@ -51,7 +51,7 @@ func TestReloadParseErrorKeepsDocument(t *testing.T) {
 	m := acceptanceViewer(t, path, nil)
 	before := string(m.doc.Source)
 
-	if err := os.WriteFile(path, []byte("---\ntype: runbook\nglobals: not-a-mapping\n---\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("---\ntitle: [unclosed\n---\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mm, _ := m.Update(tea.KeyPressMsg{Code: 'r', Text: string('r')})

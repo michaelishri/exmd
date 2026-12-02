@@ -10,18 +10,18 @@ import (
 	"github.com/michaelishri/exmd/internal/termsafe"
 )
 
-const resumeUsage = `exmd DOC --resume [--set KEY=VALUE]... [--theme NAME] [--no-session] [--env-file PATH]... [--no-env-file]
-                     reopen the last saved session for DOC (--resume may precede DOC)
+const resumeUsage = `exmd DOC [--state FILE] --resume [--set KEY=VALUE]... [--theme NAME] [--no-session] [--no-env-file]
+                     reopen the last saved session for DOC and FILE (--resume may precede DOC)
 exmd --resume --list list saved sessions
 exmd --resume --prune
                      remove sessions that can no longer be resumed
-exmd DOC --resume --clear
+exmd DOC [--state FILE] --resume --clear
                      discard a saved session
 
-A resume replays saved globals and block outputs into a fresh run. --set
-overrides must match the saved ones. Edited executable blocks start fresh and
-later outputs are marked stale; a v1 snapshot must be cleared with
-"exmd DOC --resume --clear".`
+A resume restores saved block outputs and the selected block into a fresh run.
+The variables come from the state file, so pass the same --state as before: a
+document run against two state files keeps two sessions. Edited executable
+blocks start fresh and later outputs are marked stale.`
 
 // extractBool removes a stand-alone boolean flag from args and reports
 // whether it appeared. Flags may appear in any position.
@@ -60,8 +60,8 @@ func extractResume(args []string) (rest []string, value string, found bool) {
 }
 
 // cmdResume reopens a saved viewer session, lists snapshots, or clears one.
-// A resume never reattaches to a process: it replays legal §4 state into a
-// fresh run (SPEC.md §9).
+// A resume never reattaches to a process: it restores the viewer's outputs and
+// cursor into a fresh run.
 func cmdResume(args []string) int {
 	args, _, _ = extractResume(args)
 	args, help := extractHelp(args)
@@ -73,7 +73,8 @@ func cmdResume(args []string) int {
 	args, doList := extractBool(args, "--list")
 	args, doPrune := extractBool(args, "--prune")
 	args, noSession := extractBool(args, "--no-session")
-	args, envOpts, err := parseEnvFileFlags(args)
+	args, envOpts := parseEnvFileFlags(args)
+	args, stateOpt, err := parseStateFlags(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
 		return 2
@@ -110,7 +111,7 @@ func cmdResume(args []string) int {
 	}
 	path := positional[0]
 	if doClear {
-		if err := session.Delete(path); err != nil {
+		if err := session.Delete(path, stateOpt.path); err != nil {
 			fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
 			return 2
 		}
@@ -118,13 +119,13 @@ func cmdResume(args []string) int {
 		return 0
 	}
 
-	snap, err := session.Load(path)
+	snap, err := session.Load(path, stateOpt.path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
 		return 2
 	}
 	if snap == nil {
-		fmt.Fprintf(os.Stderr, "exmd: no saved session for %s; start one with `exmd %s`\n", path, path)
+		fmt.Fprintf(os.Stderr, "exmd: no saved session for %s; start one with `%s`\n", path, strings.TrimSuffix(resumeCommand(path, stateOpt.path), " --resume"))
 		return 2
 	}
 
@@ -139,12 +140,11 @@ func cmdResume(args []string) int {
 	if code != 0 {
 		return code
 	}
-	res.Doc.ApplyEnv(he.layers)
-	if err := snap.Validate(res.Doc, sets.toMap()); err != nil {
+	if err := snap.Validate(res.Doc); err != nil {
 		fmt.Fprintf(os.Stderr, "exmd: cannot resume %s: %v\n", path, err)
 		return 2
 	}
-	return launchTUI(res, sets.toMap(), snap, !noSession, he)
+	return launchTUI(res, sets, stateOpt, snap, !noSession, he)
 }
 
 // listSessions prints the saved sessions. Files that cannot be read are
@@ -170,14 +170,19 @@ func listSessions() int {
 		if _, err := os.Stat(s.DocPath); err != nil {
 			docPath += " (missing)"
 		}
+		state := "–"
+		if s.StatePath != "" {
+			state = termsafe.Visible(s.StatePath)
+		}
 		rows = append(rows, []string{
 			docPath,
+			state,
 			s.UpdatedAt.Local().Format("2006-01-02 15:04"),
 			fmt.Sprintf("%d", len(s.Blocks)),
 		})
 	}
 	if len(rows) > 0 {
-		printTable([]string{"DOCUMENT", "SAVED", "BLOCKS"}, rows)
+		printTable([]string{"DOCUMENT", "STATE FILE", "SAVED", "BLOCKS"}, rows)
 	}
 	if len(rows) < len(entries) {
 		fmt.Fprintln(os.Stderr, "exmd: remove unreadable sessions with `exmd --resume --prune`")

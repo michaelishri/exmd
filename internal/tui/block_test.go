@@ -301,8 +301,8 @@ func TestInlineOutputsPersistAcrossRuns(t *testing.T) {
 	}
 }
 
-// TestInlineStateCarriesBetweenBlocks checks that harvested globals survive
-// between inline runs in one session (SPEC.md §4.3): step 3 exports WORK,
+// TestInlineStateCarriesBetweenBlocks checks that harvested variables survive
+// between inline runs in one session: step 3 exports WORK,
 // step 9 reads it back.
 func TestInlineStateCarriesBetweenBlocks(t *testing.T) {
 	defer useProfile(colorprofile.TrueColor)()

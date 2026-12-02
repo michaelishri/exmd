@@ -1,18 +1,18 @@
-# exmd bash harness (SPEC.md §5.1).
+# exmd bash harness.
 #
 # Sources the block inside a controlled shell and dumps the shell's exported
-# environment — the environment the block would hand to its children (§4.3) —
+# environment — the environment the block would hand to its children —
 # from an EXIT trap. The trap fires even when user code exits early (`exit`,
 # `set -e`), and the shell's exit status passes through unchanged.
 #
 # `compgen -e` lists exported names without spawning a child (a child would
 # inject `_=/usr/bin/env` into the dump). Values are NUL-delimited so
-# multi-line values survive losslessly (§4.3). The dump ends with a
+# multi-line values survive losslessly. The dump ends with a
 # `__MDEXEC_END=` record; a dump without it was cut short and is ignored.
 #
 # Blocks commonly install their own EXIT trap. `trap` is wrapped so such a
 # handler runs alongside the dump instead of replacing it, and `trap -p`
-# still reports the block's own handler (§5.1.4). Compatible with bash 3.2.
+# still reports the block's own handler. Compatible with bash 3.2.
 __mdexec_out=$__MDEXEC_ENVOUT
 __mdexec_user_exit=
 

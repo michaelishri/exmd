@@ -63,7 +63,7 @@ func unpaintedCell(line string) (string, bool) {
 // falls back to the terminal's own background, whatever reset form glamour
 // writes after bold text, links, inline code, quotes, tables or code.
 func TestEveryCellIsPainted(t *testing.T) {
-	d := loadSource(t, "---\ntype: runbook\n---\n# Title\n\n"+
+	d := loadSource(t, "# Title\n\n"+
 		"Intro with **bold**, *italic*, ~~strike~~, `code`, and a [link](https://example.com).\n\n"+
 		"- one\n- [x] done\n\n> Quote with **bold**.\n\n| A | B |\n|---|--:|\n| a | 1 |\n\n---\n\n"+
 		"```go\nfunc main() {}\n```\n\n```bash exec\necho \"hi $X\"\n```\n")

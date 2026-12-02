@@ -31,7 +31,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      # /bin/bash on macOS is bash 3.2, which runbooks there use by default.
+      # /bin/bash on macOS is bash 3.2, which blocks there use by default.
       - name: Harness on /bin/bash
         run: go test -v -run 'Bash|Trap|Harness|Replaced|Truncated' ./internal/exec
         env:

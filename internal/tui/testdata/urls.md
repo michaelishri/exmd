@@ -1,5 +1,4 @@
 ---
-type: runbook
 title: URL output
 ---
 

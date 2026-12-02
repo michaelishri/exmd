@@ -7,7 +7,6 @@ import (
 	"sort"
 
 	"github.com/michaelishri/exmd/internal/doc"
-	"github.com/michaelishri/exmd/internal/exec"
 )
 
 // BlockKeys returns a stable content identity for every executable block:
@@ -29,29 +28,11 @@ func BlockKeys(d *doc.Document) []string {
 	return keys
 }
 
-// InitialState is the §4 state a fresh session would have for this document.
-func InitialState(d *doc.Document, overrides map[string]string) (exec.SessionState, error) {
-	present, diags := d.ResolveGlobals(overrides)
-	for _, dg := range diags {
-		if dg.Severity == doc.SeverityError {
-			return exec.SessionState{}, fmt.Errorf("launch-time overrides: %s", dg.Message)
-		}
-	}
-	st := exec.SessionState{Globals: present}
-	for name := range d.Globals {
-		if _, ok := present[name]; !ok {
-			st.Absent = append(st.Absent, name)
-		}
-	}
-	sort.Strings(st.Absent)
-	return st, nil
-}
-
 // Plan matches a snapshot against a possibly edited document. It returns the
-// state to restore and per-block presentation. Variables are restored as saved;
-// outputs whose runs came after the first invalid block are marked stale.
-func (s *Snapshot) Plan(d *doc.Document, overrides map[string]string) (*RestorePlan, error) {
-	if err := s.Validate(d, overrides); err != nil {
+// cursor to restore and per-block presentation. Outputs whose runs came after
+// the first invalid block are marked stale.
+func (s *Snapshot) Plan(d *doc.Document) (*RestorePlan, error) {
+	if err := s.Validate(d); err != nil {
 		return nil, err
 	}
 	keys := BlockKeys(d)
@@ -76,16 +57,6 @@ func (s *Snapshot) Plan(d *doc.Document, overrides map[string]string) (*RestoreP
 		}
 	}
 
-	base, err := InitialState(d, overrides)
-	if err != nil {
-		return nil, err
-	}
-	// Variables are kept as they were when the snapshot was written. Editing
-	// a block never undoes what earlier runs already did, so only names the
-	// document no longer declares are dropped, and newly declared names start
-	// from their initial value.
-	state := addNewGlobals(base, filterState(d, s.State()))
-
 	validRunKeys := make(map[string]bool)
 	for i, run := range s.Runs {
 		if cut >= 0 && i >= cut {
@@ -100,10 +71,6 @@ func (s *Snapshot) Plan(d *doc.Document, overrides map[string]string) (*RestoreP
 			break
 		}
 	}
-	state.Next = next
-	if err := exec.ValidateState(d, state); err != nil {
-		return nil, fmt.Errorf("saved state cannot be replayed: %w", err)
-	}
 
 	staleKeys := make(map[string]bool)
 	if cut >= 0 {
@@ -113,7 +80,7 @@ func (s *Snapshot) Plan(d *doc.Document, overrides map[string]string) (*RestoreP
 	}
 
 	plan := &RestorePlan{
-		State:  state,
+		Next:   next,
 		Blocks: make(map[int]BlockRestore),
 	}
 	for i, key := range keys {
@@ -185,73 +152,8 @@ func (s *Snapshot) TruncateRunsAt(key string) []string {
 	return stale
 }
 
-// RecordRun appends a completed run checkpoint and updates the rolled-forward
-// state stored at the top level.
-func (s *Snapshot) RecordRun(key string, st exec.SessionState) {
-	st = cloneState(st)
-	s.Runs = append(s.Runs, RunSnapshot{Key: key, After: cloneState(st)})
-	s.Globals = cloneMap(st.Globals)
-	s.Absent = append([]string(nil), st.Absent...)
-	s.Next = st.Next
-}
-
-func cloneState(st exec.SessionState) exec.SessionState {
-	return exec.SessionState{
-		Globals: cloneMap(st.Globals),
-		Absent:  append([]string(nil), st.Absent...),
-		Next:    st.Next,
-	}
-}
-
-// addNewGlobals gives names the saved state has never seen (declared after
-// the snapshot was written) their initial value.
-func addNewGlobals(base, saved exec.SessionState) exec.SessionState {
-	out := cloneState(saved)
-	if out.Globals == nil {
-		out.Globals = map[string]string{}
-	}
-	known := make(map[string]bool, len(out.Globals)+len(out.Absent))
-	for name := range out.Globals {
-		known[name] = true
-	}
-	for _, name := range out.Absent {
-		known[name] = true
-	}
-	for name, value := range base.Globals {
-		if !known[name] {
-			out.Globals[name] = value
-		}
-	}
-	for _, name := range base.Absent {
-		if !known[name] {
-			out.Absent = append(out.Absent, name)
-		}
-	}
-	sort.Strings(out.Absent)
-	return out
-}
-
-func filterState(d *doc.Document, st exec.SessionState) exec.SessionState {
-	out := cloneState(st)
-	for name := range out.Globals {
-		if _, ok := d.Globals[name]; !ok {
-			delete(out.Globals, name)
-		}
-	}
-	absent := out.Absent[:0]
-	for _, name := range out.Absent {
-		if _, ok := d.Globals[name]; !ok {
-			continue
-		}
-		if _, present := out.Globals[name]; present {
-			continue
-		}
-		absent = append(absent, name)
-	}
-	out.Absent = absent
-	sort.Strings(out.Absent)
-	if out.Next < 0 || out.Next > len(d.Blocks) {
-		out.Next = len(d.Blocks)
-	}
-	return out
+// RecordRun appends a completed run checkpoint and moves the cursor.
+func (s *Snapshot) RecordRun(key string, next int) {
+	s.Runs = append(s.Runs, RunSnapshot{Key: key})
+	s.Next = next
 }

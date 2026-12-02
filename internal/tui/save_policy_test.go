@@ -38,7 +38,7 @@ func TestFirstRunStartsSaving(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path := acceptanceDoc(t)
 	m := acceptanceViewer(t, path, nil)
-	if s, _ := session.Load(path); s != nil {
+	if s, _ := session.Load(path, ""); s != nil {
 		t.Fatal("snapshot written before anything ran")
 	}
 	m = runBlockAt(t, m, 0)
@@ -62,7 +62,7 @@ func TestWithoutSessionSavingNeverWrites(t *testing.T) {
 	if m.SessionSaved() {
 		t.Fatal("reported a save with saving off")
 	}
-	if s, err := session.Load(path); s != nil || err != nil {
+	if s, err := session.Load(path, ""); s != nil || err != nil {
 		t.Fatalf("snapshot written with saving off: %v %v", s, err)
 	}
 }

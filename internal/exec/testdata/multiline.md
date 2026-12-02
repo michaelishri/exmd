@@ -1,8 +1,3 @@
----
-type: runbook
-globals: {MULTI}
----
-
 ## one
 
 ```python3 exec

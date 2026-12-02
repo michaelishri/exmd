@@ -36,7 +36,7 @@ func TestCtrlCQuitsFromSettings(t *testing.T) {
 // rebuilding the viewer around it.
 func TestReloadPreflightError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```ruby exec\nputs 1\n```\n"
+	src := "# T\n\n```ruby exec\nputs 1\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestQuitWhileRunOutlivesGrace(t *testing.T) {
 	defer func() { shutdownGrace = old }()
 
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# T\n\n```bash exec\ntrap '' TERM\nsleep 3\n```\n"
+	src := "# T\n\n```bash exec\ntrap '' TERM\nsleep 3\n```\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

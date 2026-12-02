@@ -16,7 +16,7 @@ import (
 func TestInlineOutputAppearsWhileBlockRuns(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "go")
-	src := "---\ntype: runbook\n---\n\n# Stream\n\n```python3 exec\n" +
+	src := "# Stream\n\n```python3 exec\n" +
 		"import os, time\nprint('first')\n" +
 		"for _ in range(100):\n    if os.path.exists(" + "'" + marker + "'" + "):\n        break\n    time.sleep(0.05)\n" +
 		"print('second')\n```\n"

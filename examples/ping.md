@@ -1,7 +1,5 @@
 ---
-type: runbook
 title: ping demo
-spec: 1
 ---
 
 # Ping Demo

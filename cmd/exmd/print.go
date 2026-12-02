@@ -43,9 +43,8 @@ func parsePrintArgs(args []string) (themeName string, width int, positional []st
 	return themeName, width, positional, nil
 }
 
-// cmdPrint renders the document to the terminal — a reader's view of the
-// runbook (SPEC.md §4.8 observation, on a stream). --theme selects the
-// palette.
+// cmdPrint renders the document to the terminal — a reader's view of it.
+// --theme selects the palette.
 func cmdPrint(args []string) int {
 	themeName, width, positional, err := parsePrintArgs(args)
 	if errors.Is(err, errHelp) {

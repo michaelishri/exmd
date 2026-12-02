@@ -155,7 +155,7 @@ func TestThemeChangeRepaintsOutput(t *testing.T) {
 func TestHeavyOutputStaysResponsive(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "doc.md")
-	src := "---\ntype: runbook\n---\n# Heavy\n\nSome prose.\n\n```bash exec\nfor ((i=1; i<=100000; i++)); do echo \"row $i\"; done\n```\n\n## After\n\nMore prose.\n"
+	src := "# Heavy\n\nSome prose.\n\n```bash exec\nfor ((i=1; i<=100000; i++)); do echo \"row $i\"; done\n```\n\n## After\n\nMore prose.\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

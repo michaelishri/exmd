@@ -7,12 +7,12 @@ import (
 )
 
 // knownLanguages maps fence languages to the interpreter binary the v1
-// adapter runs them with (SPEC.md §5.2). It is the single list of supported
+// adapter runs them with. It is the single list of supported
 // languages: the execution engine looks adapters up through Interpreter.
 var knownLanguages = map[string]string{
 	"bash":    "bash",
 	"python3": "python3",
-	"python":  "python3", // alias (SPEC.md §5.2)
+	"python":  "python3", // alias
 }
 
 // Interpreter returns the interpreter binary for a fence language, and
@@ -22,9 +22,9 @@ func Interpreter(lang string) (string, bool) {
 	return bin, ok
 }
 
-// Preflight performs the environment-dependent checks of SPEC.md §2.3:
-// interpreter availability. It appends to the
-// result's diagnostics and performs no other side effects.
+// Preflight performs the environment-dependent checks: interpreter
+// availability. It appends to the result's diagnostics and performs no other
+// side effects.
 func (r *Result) Preflight() {
 	r.preflightInterpreters()
 }

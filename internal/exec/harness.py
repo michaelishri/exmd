@@ -1,17 +1,17 @@
-"""exmd python harness (SPEC.md §5.1).
+"""exmd python harness.
 
 Runs the block as __main__ via runpy and dumps the final os.environ —
-the environment the block would hand to its children (§4.3) — from an
+the environment the block would hand to its children — from an
 atexit hook, which fires on sys.exit and uncaught exceptions alike.
 os.fsencode round-trips names and values losslessly, including
-multi-line values (§4.3). The dump ends with a `__MDEXEC_END=` record; a
+multi-line values. The dump ends with a `__MDEXEC_END=` record; a
 dump without it was cut short and is ignored.
 
 The harness is started with `python3 -u` so the block's output is not held in
-a buffer and streams live (§4.8).
+a buffer and streams live.
 
 The block runs as if started with `python3 FILE` in the document's directory
-(§5.1.4): sys.argv[0] is its file and sys.path[0] the working directory, so
+sys.argv[0] is its file and sys.path[0] the working directory, so
 modules beside the document import.
 """
 import atexit

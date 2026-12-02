@@ -132,7 +132,7 @@ func TestOutputBoxFollowsSelection(t *testing.T) {
 func TestTailedOutputIsTinted(t *testing.T) {
 	defer useProfile(colorprofile.TrueColor)()
 	p := filepath.Join(t.TempDir(), "tail.md")
-	src := "---\ntype: runbook\n---\n\n```bash exec tail=2\nseq 1 10\n```\n"
+	src := "```bash exec tail=2\nseq 1 10\n```\n"
 	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

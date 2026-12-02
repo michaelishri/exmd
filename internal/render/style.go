@@ -80,9 +80,8 @@ func (o *Output) appendPlain(chunk string) {
 	o.Lines = append(o.Lines, lines...)
 }
 
-// appendBadge adds the lightweight executable-block marker that ties the
-// rendered view to the runbook semantics (SPEC.md §4.8 observation). It
-// sits on the page background like ordinary prose; only the code block
+// appendBadge adds the lightweight executable-block marker. It sits on the
+// page background like ordinary prose; only the code block
 // itself carries the executable surface color.
 func (o *Output) appendBadge(b *doc.Block, th theme.Theme) {
 	label := blockLabel(b)

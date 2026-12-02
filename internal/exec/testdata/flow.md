@@ -1,8 +1,3 @@
----
-type: runbook
-globals: {GREETING, DECLARED_CHECK: "declared default"}
----
-
 ## one
 
 ```bash exec

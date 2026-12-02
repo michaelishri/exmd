@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/michaelishri/exmd/internal/doc"
 	"github.com/michaelishri/exmd/internal/dotenv"
 )
 
@@ -18,16 +17,6 @@ type EnvReport struct {
 	// PrefOff is true when startup skipped the file because the load_env_file
 	// preference was off.
 	PrefOff bool
-	// Explicit is true when the file came from --env-file, which ignores the
-	// preference.
-	Explicit bool
-}
-
-// WithEnvLayers returns the model with the environment layers its document was
-// seeded from. They are applied again whenever the document is reloaded.
-func (m Model) WithEnvLayers(layers []doc.EnvLayer) Model {
-	m.envLayers = layers
-	return m
 }
 
 // WithEnvReport returns the model with the startup .env report the

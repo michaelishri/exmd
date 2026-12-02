@@ -1,8 +1,3 @@
----
-type: runbook
-globals: {BEFORE}
----
-
 ## one
 
 ```bash exec

@@ -1,7 +1,3 @@
----
-type: runbook
----
-
 - item one
 
   ```bash exec

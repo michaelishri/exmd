@@ -1,7 +1,5 @@
 ---
-type: runbook
 title: Valid
-globals: {OK_VAR: "fine"}
 ---
 
 ## Mixed problems

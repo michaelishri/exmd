@@ -10,18 +10,18 @@ import (
 	"github.com/michaelishri/exmd/internal/doc"
 )
 
-// Adapter executes blocks of one language (SPEC.md §5.1). Both v1 adapters
-// share the same shape: the engine stages the block source in a file, hands
-// the paths to the interpreter via internal environment variables
-// (`__MDEXEC_*`, §5.1.5), and the adapter reports the block's final process
-// environment through `__MDEXEC_ENVOUT`.
+// Adapter executes blocks of one language. Both adapters share the same
+// shape: the engine stages the block source in a file, hands the paths to the
+// interpreter via internal environment variables (`__MDEXEC_*`), and the
+// adapter reports the block's final process environment through
+// `__MDEXEC_ENVOUT`.
 type Adapter struct {
 	Bin  string // interpreter binary
 	Ext  string // extension for staged embedded sources
 	Args func(tmpDir string) []string
 }
 
-// Lookup returns the adapter for a fence language (SPEC.md §5.2). The
+// Lookup returns the adapter for a fence language. The
 // language list, aliases included, lives in doc.Interpreter.
 func Lookup(lang string) (Adapter, bool) {
 	bin, ok := doc.Interpreter(lang)
@@ -43,7 +43,7 @@ var adapters = map[string]Adapter{
 		Bin: "python3",
 		Ext: "py",
 		// -u turns off Python's output buffering so output streams
-		// live instead of arriving when the block exits (§4.8).
+		// live instead of arriving when the block exits.
 		Args: func(dir string) []string { return []string{"-u", filepath.Join(dir, "harness.py")} },
 	},
 }
@@ -69,11 +69,11 @@ func writeHarnesses(dir string) error {
 
 // bashHarness sources the block inside a controlled shell and dumps the
 // shell's exported environment — the environment the block would hand to
-// its children (SPEC.md §4.3) — from an EXIT trap. The trap fires even when
+// its children — from an EXIT trap. The trap fires even when
 // user code exits early (`exit`, `set -e`), and the shell's exit status
 // passes through unchanged. `compgen -e` lists exported names without
 // spawning a child (a child would inject `_=/usr/bin/env` into the dump);
-// values are transported NUL-delimited, losslessly (§4.3).
+// values are transported NUL-delimited, losslessly.
 //
 //go:embed harness.sh
 var bashHarness string

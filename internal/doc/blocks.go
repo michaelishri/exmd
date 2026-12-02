@@ -25,7 +25,7 @@ type fenceInfo struct {
 // with its replacement instead of silently becoming a display fence.
 var oldFenceRE = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_+\-]*):exec(\s|$)`)
 
-// parseFenceInfo implements the fence-info grammar of SPEC.md §3.1:
+// parseFenceInfo implements the fence-info grammar:
 //
 //	fence-info := lang SP "exec" *( SP attribute )
 //
@@ -88,7 +88,7 @@ func parseAttributes(s string) ([]BlockAttribute, string) {
 }
 
 // collectBlock turns a fenced code block into a *Block, or nil when the
-// fence is display-only (SPEC.md §3.2).
+// fence is display-only.
 func collectBlock(b *ast.FencedCodeBlock, src []byte, starts []int) (*Block, []Diagnostic) {
 	if b.Info == nil {
 		return nil, nil
@@ -129,10 +129,9 @@ func collectBlock(b *ast.FencedCodeBlock, src []byte, starts []int) (*Block, []D
 	return blk, diags
 }
 
-// attributeDiags reports problems on the fence line. Attribute syntax is
-// part of the spec (SPEC.md §3.1), so malformed or repeated attributes and
-// the retired `lang:exec` form are errors. Which attributes exist is up to
-// the runner: exmd warns about ones it does not know (toolAttributeDiags).
+// attributeDiags reports problems on the fence line. Malformed or repeated
+// attributes and the retired `lang:exec` form are errors. exmd warns about
+// attributes it does not know (toolAttributeDiags).
 func attributeDiags(fi fenceInfo, line int) []Diagnostic {
 	var diags []Diagnostic
 	if fi.oldStyle {
@@ -161,9 +160,8 @@ func attributeDiags(fi fenceInfo, line int) []Diagnostic {
 	return diags
 }
 
-// normalizeNewlines converts CRLF and lone CR to LF (SPEC.md §2.1 accepts
-// CRLF documents; block source is passed to interpreters normalized). The
-// common LF-only case returns src unchanged.
+// normalizeNewlines converts CRLF and lone CR to LF, so block source reaches
+// interpreters normalized. The common LF-only case returns src unchanged.
 func normalizeNewlines(src []byte) []byte {
 	if !bytes.ContainsAny(src, "\r") {
 		return src

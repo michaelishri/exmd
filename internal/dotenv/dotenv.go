@@ -68,34 +68,19 @@ func Parse(data []byte) ([]Entry, error) {
 	index := map[string]int{}
 	for i, raw := range strings.Split(string(data), "\n") {
 		lineNo := i + 1
-		line := strings.TrimLeft(strings.TrimSuffix(raw, "\r"), " \t")
-		if line == "" || line[0] == '#' {
-			continue
-		}
-		if rest, ok := cutExport(line); ok {
-			line = rest
-		}
-		name, value, found := strings.Cut(line, "=")
-		if !found {
-			return nil, &ParseError{Line: lineNo, Msg: "expected NAME=VALUE"}
-		}
-		name = strings.TrimRight(name, " \t")
-		if !validName(name) {
-			return nil, &ParseError{Line: lineNo, Msg: "invalid variable name"}
-		}
-		val, err := parseValue(value)
+		a, ok, err := ParseAssignment(raw)
 		if err != nil {
 			return nil, &ParseError{Line: lineNo, Msg: err.Error()}
 		}
-		if strings.ContainsRune(val, 0) {
-			return nil, &ParseError{Line: lineNo, Msg: "value contains a NUL byte"}
-		}
-		if at, dup := index[name]; dup {
-			entries[at].Value = val
+		if !ok {
 			continue
 		}
-		index[name] = len(entries)
-		entries = append(entries, Entry{Name: name, Value: val})
+		if at, dup := index[a.Name]; dup {
+			entries[at].Value = a.Value
+			continue
+		}
+		index[a.Name] = len(entries)
+		entries = append(entries, Entry{Name: a.Name, Value: a.Value})
 	}
 	return entries, nil
 }
@@ -108,6 +93,9 @@ func cutExport(line string) (string, bool) {
 	}
 	return line, false
 }
+
+// ValidName reports whether name is a legal variable name.
+func ValidName(name string) bool { return validName(name) }
 
 func validName(name string) bool {
 	if name == "" {
@@ -122,31 +110,89 @@ func validName(name string) bool {
 	return true
 }
 
-// parseValue reads the text after "=". Messages it returns never quote the
-// value.
-func parseValue(raw string) (string, error) {
+// Quote is the quoting style of a value in a file.
+type Quote byte
+
+const (
+	// Bare is an unquoted value.
+	Bare Quote = 0
+	// Single is a 'single quoted' value: literal, no escapes.
+	Single Quote = '\''
+	// Double is a "double quoted" value with \n \r \t \" \\ escapes.
+	Double Quote = '"'
+)
+
+// Assignment is one parsed NAME=VALUE line. ValueStart and ValueEnd are the
+// byte span of the value text within the line, quotes included, so a caller
+// can replace just the value and keep everything else on the line.
+type Assignment struct {
+	Name       string
+	Value      string
+	Quote      Quote
+	ValueStart int
+	ValueEnd   int
+}
+
+// ParseAssignment reads one line. ok is false for a blank line or a comment.
+// Messages in err never quote the value.
+func ParseAssignment(line string) (a Assignment, ok bool, err error) {
+	line = strings.TrimSuffix(line, "\r")
+	trimmed := strings.TrimLeft(line, " \t")
+	if trimmed == "" || trimmed[0] == '#' {
+		return a, false, nil
+	}
+	pos := len(line) - len(trimmed)
+	if rest, found := cutExport(trimmed); found {
+		pos += len(trimmed) - len(rest)
+		trimmed = rest
+	}
+	name, value, found := strings.Cut(trimmed, "=")
+	if !found {
+		return a, false, errors.New("expected NAME=VALUE")
+	}
+	name = strings.TrimRight(name, " \t")
+	if !validName(name) {
+		return a, false, errors.New("invalid variable name")
+	}
+	raw := value
+	val, start, end, quote, err := scanValue(raw)
+	if err != nil {
+		return a, false, err
+	}
+	if strings.ContainsRune(val, 0) {
+		return a, false, errors.New("value contains a NUL byte")
+	}
+	base := pos + len(trimmed) - len(raw)
+	return Assignment{Name: name, Value: val, Quote: quote, ValueStart: base + start, ValueEnd: base + end}, true, nil
+}
+
+// scanValue reads the text after "=". It returns the value, the byte span of
+// the value text within raw (quotes included), and its quote style. Messages
+// it returns never quote the value.
+func scanValue(raw string) (val string, start, end int, quote Quote, err error) {
 	s := strings.TrimLeft(raw, " \t")
+	start = len(raw) - len(s)
 	if s == "" {
-		return "", nil
+		return "", start, start, Bare, nil
 	}
 	// A # only starts a comment after a blank, as in the shell: KEY=#fff is
 	// the value "#fff" but KEY= #note is empty.
 	if s[0] == '#' && len(s) < len(raw) {
-		return "", nil
+		return "", start, start, Bare, nil
 	}
 	switch s[0] {
 	case '\'':
-		end := strings.IndexByte(s[1:], '\'')
-		if end < 0 {
-			return "", errors.New("unterminated single quote")
+		close := strings.IndexByte(s[1:], '\'')
+		if close < 0 {
+			return "", 0, 0, 0, errors.New("unterminated single quote")
 		}
-		return s[1 : 1+end], trailing(s[2+end:])
+		return s[1 : 1+close], start, start + 2 + close, Single, trailing(s[2+close:])
 	case '"':
 		var b strings.Builder
 		for i := 1; i < len(s); i++ {
 			switch c := s[i]; {
 			case c == '"':
-				return b.String(), trailing(s[i+1:])
+				return b.String(), start, start + i + 1, Double, trailing(s[i+1:])
 			case c == '\\' && i+1 < len(s):
 				i++
 				switch s[i] {
@@ -166,7 +212,7 @@ func parseValue(raw string) (string, error) {
 				b.WriteByte(c)
 			}
 		}
-		return "", errors.New("unterminated double quote")
+		return "", 0, 0, 0, errors.New("unterminated double quote")
 	}
 	// Unquoted: a # that follows a blank starts a comment.
 	for i := 1; i < len(s); i++ {
@@ -175,7 +221,64 @@ func parseValue(raw string) (string, error) {
 			break
 		}
 	}
-	return strings.TrimRight(s, " \t"), nil
+	text := strings.TrimRight(s, " \t")
+	return text, start, start + len(text), Bare, nil
+}
+
+// Format writes value as it must appear after "=", keeping the quote style
+// the line already had when that style can hold the value, and falling back
+// to double quotes otherwise. Reading the result back gives value exactly.
+// A value with a NUL byte cannot be stored.
+func Format(value string, prefer Quote) (string, error) {
+	if strings.ContainsRune(value, 0) {
+		return "", errors.New("value contains a NUL byte")
+	}
+	switch prefer {
+	case Single:
+		if !strings.ContainsAny(value, "'\n\r") {
+			return "'" + value + "'", nil
+		}
+	case Bare:
+		if bareSafe(value) {
+			return value, nil
+		}
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(value); i++ {
+		switch c := value[i]; c {
+		case '\\', '"':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String(), nil
+}
+
+// bareSafe reports whether value reads back unchanged when written without
+// quotes.
+func bareSafe(v string) bool {
+	if v == "" {
+		return true
+	}
+	if strings.ContainsAny(v, "\n\r") || v[0] == ' ' || v[0] == '\t' ||
+		v[len(v)-1] == ' ' || v[len(v)-1] == '\t' {
+		return false
+	}
+	switch v[0] {
+	case '\'', '"', '#':
+		return false
+	}
+	return !strings.Contains(v, " #") && !strings.Contains(v, "\t#")
 }
 
 // trailing accepts only blanks or a comment after a closing quote.

@@ -1,6 +1,6 @@
-// Command exmd is the reference runner of the exmd specification
-// (SPEC.md). Execution lives in the TUI; headless verbs read and validate
-// documents without ever running blocks.
+// Command exmd runs executable Markdown. Execution lives in the TUI;
+// headless verbs read and validate documents and state files without ever
+// running blocks.
 package main
 
 import (
@@ -23,55 +23,69 @@ import (
 // version is the application version. Release builds stamp it with
 // -ldflags "-X main.version=..." (docs/releasing.md), so a binary always
 // reports the tag it was built from.
-var version = "0.16.0"
+var version = "1.0.0"
 
-const usage = `exmd — executable Markdown (runbooks)
+const usage = `exmd — executable Markdown
 
 Usage:
-  exmd DOC [--resume] [--set K=V] [--theme NAME] [--no-session] [--env-file PATH]... [--no-env-file]
-                                    open a runbook in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, , settings);
-                                    --resume restores the last saved session for DOC; --no-session saves nothing
+  exmd DOC [--state FILE [--from-state TEMPLATE] [--force]] [--set K=V]... [--resume]
+           [--theme NAME] [--no-session] [--no-env-file]
+                                    open a document in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, , settings);
+                                    --state keeps the run's variables in FILE; --resume restores the last saved session; --no-session saves nothing
   exmd --resume --list               list saved sessions
   exmd --resume --prune              remove sessions that can no longer be resumed
-  exmd DOC --resume --clear          discard a saved session
-  exmd check DOC                 validate; report all diagnostics at once
+  exmd DOC [--state FILE] --resume --clear
+                                    discard a saved session
+  exmd check DOC [--state FILE]  validate a document (and a state file); report every problem at once
+  exmd check FILE.env            validate a state file or a template
   exmd list DOC                  enumerate executable blocks
-  exmd globals DOC [--set K=V]   show the document's global variables
+  exmd state DOC [--state FILE] [--from-state TEMPLATE] [--set K=V]...
+                                    show the run's variables and where each value comes from
   exmd print DOC [--width N] [--theme NAME]
                                     render the document to the terminal
   exmd version                   print the version
 
-Launch-time overrides (--set KEY=VALUE) may target any global declared in the
-frontmatter; the frontmatter is the complete contract of the document's
-variable surface (SPEC.md §2.2). --theme selects the palette for the TUI and
-print. auto (the default) is dark when the terminal supports color and notty
-otherwise. Other palettes:
+State files. A state file is a .env style file that holds the variables a run
+may change:
+
+  # deploy.env
+  TARGET=staging
+  DEPLOY_ID=
+
+Run exmd DOC --state runs/today.env --from-state deploy.env to copy the
+template to runs/today.env and use it. When a block exports one of the file's
+variables, only that line's value is rewritten, so comments and formatting
+stay; an unset leaves the line with an empty value. Run the same command again
+and the file is used as it is, so a run carries on; add --force to copy the
+template over it again. Without --from-state the file must already exist.
+Exports of names that are not in the file are ignored with a warning. Press r
+in the TUI to read an edited state file again.
+
+--set KEY=VALUE gives a variable a value at launch. With --state it is
+written into the file (an existing line changes, a new one is added at the
+end); without it the value lasts for the run. --theme selects the palette for
+the TUI and print. auto (the default) is dark when the terminal supports
+color and notty otherwise. Other palettes:
   catppuccin-mocha, catppuccin-latte, one-dark, one-light, gruvbox-dark,
   gruvbox-light, dracula, tokyo-night, github-dark, github-light,
   solarized-dark, solarized-light, nord, nord-light, rose-pine,
   rose-pine-dawn, everforest-light, ayu-dark, ayu-light, dark, notty
 Aliases: catppuccin, atom, atom-light, tokyonight, rosepine.
 
-The TUI saves one session per document once you run a block. Pass --resume to
-restore its globals, block outputs, and selected block; nothing about the spec's
-state model changes (SPEC.md §9). Sessions can hold secrets from globals and
-output: --no-session (or save_sessions: false in the config) turns saving off.
-Edited executable blocks start fresh and later outputs are marked stale. Press r
-in the TUI to reload an edited document.
+The TUI saves one session per document and state file once you run a block.
+Pass --resume (with the same --state) to restore its block outputs and
+selected block; the variables come from the state file. Sessions can hold
+secrets from output: --no-session (or save_sessions: false in the config)
+turns saving off. Edited executable blocks start fresh and later outputs are
+marked stale. Press r in the TUI to reload an edited document.
 
-A global starts from its frontmatter default, then your environment, then
-./.env (the directory you run exmd from), then each --env-file in the order
-given, then --set (SPEC.md §2.2, §4.2). A later source replaces an earlier one.
-Variables from an --env-file are globals of the run even when the document
-does not declare them. ./.env also fills in the other variables blocks inherit,
-and beats the same name in your environment. PATH, LD_*, DYLD_*, BASH_ENV and
-other names that change how programs start are ignored when they come from a
-file. --env-file PATH must exist and may be repeated; naming ./.env that way
-loads it even when the config turns it off. --no-env-file, or load_env_file:
-false in the config, turns ./.env off; --no-env-file also skips every
---env-file.
+Blocks inherit your environment plus the variables in ./.env (the directory
+you run exmd from), which beats the same name in your environment; a state
+file variable beats both. PATH, LD_*, DYLD_*, BASH_ENV and other names that
+change how programs start are ignored when they come from .env.
+--no-env-file, or load_env_file: false in the config, turns ./.env off.
 
-Exit codes: 0 success · 1 execution failed · 2 spec/usage error (SPEC.md §6.2)`
+Exit codes: 0 success · 1 execution failed · 2 usage error`
 
 // errHelp marks a -h/--help request so every verb can answer it the same
 // way: usage on stdout, exit 0.
@@ -239,15 +253,15 @@ func run(args []string) int {
 		return cmdCheck(args[1:])
 	case "list":
 		return cmdList(args[1:])
-	case "globals":
-		return cmdGlobals(args[1:])
+	case "state":
+		return cmdState(args[1:])
 	case "print":
 		return cmdPrint(args[1:])
 	case "--help", "-h", "help":
 		fmt.Println(usage)
 		return 0
 	case "--version", "-v", "version":
-		fmt.Printf("exmd version %s (spec v1)\n", version)
+		fmt.Printf("exmd version %s\n", version)
 		return 0
 	default:
 		if strings.HasPrefix(args[0], "-") && !isViewerFlag(args[0]) {
@@ -264,7 +278,7 @@ func run(args []string) int {
 func isViewerFlag(arg string) bool {
 	name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 	switch name {
-	case "set", "theme", "no-session", "env-file", "no-env-file":
+	case "set", "theme", "no-session", "no-env-file", "state", "from-state", "force":
 		return true
 	}
 	return false
@@ -274,14 +288,14 @@ func isViewerFlag(arg string) bool {
 // request rather than a document.
 func isVerb(arg string) bool {
 	switch arg {
-	case "check", "list", "globals", "print", "help", "--help", "-h", "version", "--version", "-v":
+	case "check", "list", "state", "print", "help", "--help", "-h", "version", "--version", "-v":
 		return true
 	}
 	return false
 }
 
 // loadDoc is the shared load step for CLI verbs: I/O errors exit 2, all
-// document diagnostics are collected and reported together (SPEC.md §2.3).
+// document diagnostics are collected and reported together.
 func loadDoc(path string) (*doc.Result, int) {
 	res, err := doc.Load(path)
 	if err != nil {

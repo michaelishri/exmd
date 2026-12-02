@@ -1,4 +1,4 @@
-// Package tui implements the exmd viewer: the rendered runbook on the
+// Package tui implements the exmd viewer: the rendered document on the
 // left, the document outline as a shaded 50-column sidebar on the right,
 // and a footer with context-aware shortcuts and the file path. The visual
 // language follows the OpenCode TUI — borderless, separated by background
@@ -66,23 +66,28 @@ type Model struct {
 	// rebuilt by setContent. Mouse selection only repaints from it.
 	raw []string
 
-	overrides  map[string]string
+	// sets are the --set values given at launch.
+	sets       map[string]string
 	theme      theme.Theme
 	styles     styles               // derived from theme
 	profile    colorprofile.Profile // what the terminal can display
 	wrapOutput bool                 // wrap long output lines instead of scrolling them
 
-	// hostEnv is the host environment blocks run with (SPEC.md §4.2); nil
-	// means the process environment.
+	// hostEnv is the host environment blocks run with; nil means the process
+	// environment.
 	hostEnv []string
 	// envReport describes the .env file read at startup, for the settings
 	// Environment page.
 	envReport EnvReport
-	// envLayers seed globals from the environment (doc.ApplyEnv); kept so a
-	// reload can seed the re-read document the same way.
-	envLayers []doc.EnvLayer
-	// track follows the globals and where each value came from.
-	track globalsTrack
+
+	// statePath is the state file of this run; empty when there is none.
+	// vars are the variables blocks run with and known is what the state
+	// file held when we last read or wrote it, so only a block's own changes
+	// are written back. track follows where each value came from.
+	statePath string
+	vars      map[string]string
+	known     map[string]string
+	track     varsTrack
 
 	// blockSel is the executable block highlighted in the text area
 	// (index into the document's blocks); -1 when block selection is off.
@@ -91,17 +96,17 @@ type Model struct {
 	// inline keeps a persistent output box and status per executed block.
 	inline map[int]*inlineState
 
-	// inlineSession carries the harvested global state between inline
-	// runs (SPEC.md §4.3): one session for all blocks in this document.
+	// inlineSession carries the harvested variables between inline runs: one
+	// session for all blocks in this document.
 	inlineSession *exec.Session
 
 	// snap is the snapshot continuously saved for this document. When a
-	// session was resumed, restoredState seeds the lazily created
-	// inlineSession with the saved globals and block cursor.
-	snap          *session.Snapshot
-	restoredState exec.SessionState
-	resuming      bool
-	lastSave      time.Time
+	// session was resumed, restoredNext starts the lazily created
+	// inlineSession at the saved block cursor.
+	snap         *session.Snapshot
+	restoredNext int
+	resuming     bool
+	lastSave     time.Time
 
 	// saveEnabled turns session saving off (--no-session). sessionStarted
 	// becomes true once there is something worth saving — a resumed
@@ -137,28 +142,29 @@ type Model struct {
 	settings settingsModel
 }
 
-// New builds the model for a loaded document; overrides are launch-time
-// values for declared globals (SPEC.md §2.2).
-func New(res *doc.Result, overrides map[string]string) Model {
-	return NewWithSnapshot(res, overrides, nil)
+// New builds the model for a loaded document; sets are the --set values given
+// at launch. They are variables of the run even without a state file.
+func New(res *doc.Result, sets map[string]string) Model {
+	return NewWithSnapshot(res, sets, nil)
 }
 
 // NewWithSnapshot builds the model, optionally restoring a saved session.
 // Execution state, per-block output, and the selected block come back; the
 // live process, host environment, and view position do not.
-func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session.Snapshot) Model {
+func NewWithSnapshot(res *doc.Result, sets map[string]string, snap *session.Snapshot) Model {
 	m := Model{
-		doc:       res.Doc,
-		content:   viewport.New(),
-		outline:   newOutline(),
-		focus:     focusContent,
-		overrides: overrides,
-		theme:     t,
-		styles:    newStyles(t),
-		profile:   startProfile,
-		blockSel:  -1,
-		inline:    map[int]*inlineState{},
-		track:     initialTrack(res.Doc, overrides),
+		doc:      res.Doc,
+		content:  viewport.New(),
+		outline:  newOutline(),
+		focus:    focusContent,
+		sets:     sets,
+		vars:     cloneStringMap(sets),
+		theme:    t,
+		styles:   newStyles(t),
+		profile:  startProfile,
+		blockSel: -1,
+		inline:   map[int]*inlineState{},
+		track:    initialTrack(sets, sets),
 
 		saveEnabled: true,
 	}
@@ -171,7 +177,7 @@ func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session
 	m.content.SetHorizontalStep(0)
 	m.content.KeyMap.Left.SetEnabled(false)
 	m.content.KeyMap.Right.SetEnabled(false)
-	if s, err := session.New(res.Doc, overrides); err == nil {
+	if s, err := session.New(res.Doc, ""); err == nil {
 		m.snap = s
 		m.blockKeys = append([]string(nil), s.Keys...)
 	}
@@ -179,7 +185,7 @@ func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session
 		return m
 	}
 
-	plan, err := snap.Plan(res.Doc, overrides)
+	plan, err := snap.Plan(res.Doc)
 	if err != nil {
 		m.flash = "cannot resume: " + err.Error()
 		return m
@@ -196,12 +202,11 @@ func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session
 }
 
 // adoptPlan makes a restore plan the viewer's state: the cursor, the inline
-// boxes, the state the next engine session starts from, and the snapshot
-// that will be saved. It returns the number of interrupted runs.
+// boxes, the block the next engine session starts at, and the snapshot that
+// will be saved. It returns the number of interrupted runs.
 func (m *Model) adoptPlan(plan *session.RestorePlan) int {
 	m.resuming = true
-	m.restoredState = plan.State
-	m.track.adopt(plan.State)
+	m.restoredNext = plan.Next
 	m.blockSel = plan.BlockSel
 	interrupted := applyRestore(m, plan)
 
@@ -211,9 +216,7 @@ func (m *Model) adoptPlan(plan *session.RestorePlan) int {
 	if m.blockSel >= 0 && m.blockSel < len(m.blockKeys) {
 		m.snap.BlockSelKey = m.blockKeys[m.blockSel]
 	}
-	m.snap.Globals = cloneStringMap(plan.State.Globals)
-	m.snap.Absent = append([]string(nil), plan.State.Absent...)
-	m.snap.Next = plan.State.Next
+	m.snap.Next = plan.Next
 	return interrupted
 }
 
@@ -865,8 +868,7 @@ func (m *Model) maxScroll() int {
 }
 
 // updateSpy mirrors the content scroll position into the sidebar cursor:
-// one unified "current position" (SPEC.md §4.8 observation, applied to
-// navigation).
+// one unified "current position".
 func (m *Model) updateSpy() {
 	if m.out == nil {
 		return
