@@ -103,6 +103,9 @@ The second row, **Load .env file**, turns [`.env` loading](#environment-files)
 on or off; **Enter** flips it and saves it as `load_env_file: true|false`. The
 change applies the next time exmd starts.
 
+The third row, **Environment**, opens a read-only viewer for troubleshooting
+(see [Environment viewer](#environment-viewer)).
+
 In the TUI, highlight a heading in the outline and press **`\``** to select the
 code blocks in its section; **Enter** runs the highlighted block *in place*, with
 its output streaming into the document beneath it. Arrows walk between blocks,
@@ -170,11 +173,41 @@ curl -H "Authorization: $API_KEY" "https://example.com/$REGION"
 - **Only the viewer loads it.** `check`, `list`, `globals` and `print` never read
   the file. A missing `./.env` is fine and silent.
 
-The footer reports `loaded N variable(s) from .env` when the viewer opens. These
+The footer reports `loaded N variable(s) from .env` when the viewer opens, and the
+settings [Environment viewer](#environment-viewer) shows each variable and its
+fate. These
 are host environment, not globals: blocks can read them, but they are never
 saved with a session, and a resumed session reads the file again as it is now.
 A `.env` file often holds secrets, so keep it out of version control. A block
 that prints a variable still puts its value in the block's saved output.
+
+### Environment viewer
+
+When a block can't see a variable, or sees the wrong value, press **`,`** and
+open **Environment** in the settings panel. It lists two things:
+
+- **The `.env` file.** Every variable in it, with what happened to it:
+  `loaded` (blocks see it), `shell wins` (your environment already had the
+  name), `global wins` (the document declares a global of that name), or
+  `ignored` (a name like `PATH` that a file may not set). When nothing was
+  loaded it says why: no file, turned off in settings, `--no-env-file`, or an
+  empty file.
+- **The document's globals.** Each declared global with its current value and
+  where it came from: `default`, `--set`, `block N` (exported at runtime),
+  `unset by block N`, `saved session`, or `absent`. The list updates as blocks
+  finish, even while the page is open.
+
+`.env` values are **hidden by default** (shown as `••••••••`, whatever their
+length); press **`s`** to show or hide them all at once. They are hidden again
+whenever you reopen the page. The selected variable's whole value, wrapped, is
+shown at the bottom. **`j`/`k`** or the arrows move, **`c`** copies the selected
+value (the real value, even while hidden; the footer names the variable and
+never prints it), **Tab** goes back to the menu and **Esc** closes the panel.
+
+Global values are not hidden, since blocks put them in their output anyway. The
+page shows what exmd loaded at startup, so turning `.env` loading on or off in
+settings adds a note that it applies next launch. Exports of names the document
+does not declare are ignored by the engine (SPEC.md §4.4) and are not listed.
 
 ### Sessions
 

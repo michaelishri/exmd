@@ -12,12 +12,14 @@ type settingsPage int
 const (
 	settingsMenu settingsPage = iota
 	settingsThemePage
+	settingsEnvPage
 )
 
 // The rows of the settings menu, in display order.
 const (
 	menuRowTheme = iota
 	menuRowEnvFile
+	menuRowEnv
 	menuRows
 )
 
@@ -35,6 +37,13 @@ type settingsModel struct {
 	// load_env_file preference as shown there.
 	menuRow int
 	envFile bool
+
+	// The Environment page: the highlighted variable, the first visible row,
+	// and whether .env values are shown. Values start hidden every time the
+	// page opens.
+	envCursor int
+	envOffset int
+	envShow   bool
 }
 
 // saveConfig is a variable so tests can intercept writes.
@@ -96,10 +105,62 @@ func (m Model) settingsFooterText() string {
 	if m.settings.page == settingsThemePage {
 		return "↑↓ preview · enter save · esc cancel"
 	}
+	if m.settings.page == settingsEnvPage {
+		toggle := "s show"
+		if m.settings.envShow {
+			toggle = "s hide"
+		}
+		return "↑↓ move · c copy · " + toggle + " · tab back · esc close"
+	}
 	if m.settings.menuRow == menuRowEnvFile {
 		return "↑↓ move · enter toggle · esc close"
 	}
 	return "↑↓ move · enter open · esc close"
+}
+
+// openEnvPage shows the Environment page with every .env value hidden.
+func (m *Model) openEnvPage() {
+	m.settings.page = settingsEnvPage
+	m.settings.envShow = false
+	m.settings.envCursor, m.settings.envOffset = 0, 0
+}
+
+// handleEnvKey routes keys on the Environment page.
+func (m *Model) handleEnvKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	switch msg.String() {
+	case "esc":
+		m.closeSettings()
+	case "j", "down":
+		m.envScroll(1)
+	case "k", "up":
+		m.envScroll(-1)
+	case "s":
+		m.settings.envShow = !m.settings.envShow
+	case "c":
+		return m.copyEnvRow(), true
+	case "tab", "shift+tab":
+		m.settings.page = settingsMenu
+		m.settings.envShow = false
+	}
+	return nil, true
+}
+
+// copyEnvRow copies the selected variable's real value, even while values are
+// hidden on screen. The footer names the variable and never shows the value.
+func (m *Model) copyEnvRow() tea.Cmd {
+	r, ok := m.envSelected()
+	switch {
+	case !ok:
+		m.flash = "nothing to copy"
+	case r.absent:
+		m.flash = envCell(r.name) + " is not set — nothing copied"
+	case r.value == "":
+		m.flash = envCell(r.name) + " is empty — nothing copied"
+	default:
+		m.flash = envCopyFlash(r.name)
+		return copyToClipboard(r.value)
+	}
+	return nil
 }
 
 // toggleEnvFile flips the load_env_file preference and saves it. The host
@@ -179,9 +240,15 @@ func (m *Model) handleSettingsKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 				m.settings.page = settingsThemePage
 			case menuRowEnvFile:
 				m.toggleEnvFile()
+			case menuRowEnv:
+				m.openEnvPage()
 			}
 		}
 		return nil, true
+	}
+
+	if m.settings.page == settingsEnvPage {
+		return m.handleEnvKey(msg)
 	}
 
 	switch msg.String() {

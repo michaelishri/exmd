@@ -73,6 +73,11 @@ type Model struct {
 	// hostEnv is the host environment blocks run with (SPEC.md §4.2); nil
 	// means the process environment.
 	hostEnv []string
+	// envReport describes the .env file read at startup, for the settings
+	// Environment page.
+	envReport EnvReport
+	// track follows the globals and where each value came from.
+	track globalsTrack
 
 	// blockSel is the executable block highlighted in the text area
 	// (index into the document's blocks); -1 when block selection is off.
@@ -148,6 +153,7 @@ func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session
 		profile:   startProfile,
 		blockSel:  -1,
 		inline:    map[int]*inlineState{},
+		track:     initialTrack(res.Doc, overrides),
 
 		saveEnabled: true,
 	}
@@ -187,6 +193,7 @@ func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session
 func (m *Model) adoptPlan(plan *session.RestorePlan) int {
 	m.resuming = true
 	m.restoredState = plan.State
+	m.track.adopt(plan.State)
 	m.blockSel = plan.BlockSel
 	interrupted := applyRestore(m, plan)
 

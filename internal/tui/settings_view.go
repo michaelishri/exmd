@@ -48,7 +48,7 @@ func (m Model) settingsView(height int) string {
 		if len(rows) > 1 {
 			rows[1] = title.Render(" Settings")
 		}
-		labels := []string{"Theme", "Load .env file: " + onOff(m.settings.envFile)}
+		labels := []string{"Theme", "Load .env file: " + onOff(m.settings.envFile), "Environment"}
 		for i, label := range labels {
 			if 3+i >= len(rows) {
 				break
@@ -59,6 +59,11 @@ func (m Model) settingsView(height int) string {
 				rows[3+i] = base.Render("  " + label)
 			}
 		}
+	case settingsEnvPage:
+		if len(rows) > 1 {
+			rows[1] = title.Render(" Settings / Environment")
+		}
+		m.renderEnvPage(rows, width, base, title, selected)
 	case settingsThemePage:
 		if len(rows) > 1 {
 			rows[1] = title.Render(" Settings / Theme")
