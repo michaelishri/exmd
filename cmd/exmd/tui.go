@@ -20,7 +20,7 @@ import (
 // verbs never run blocks (SPEC.md §6: the interface is the tool's choice).
 // Launch-time overrides arrive as --set KEY=VALUE in any position; --theme
 // selects the palette; --no-session turns session saving off; --env-file and
-// --no-env-file choose which .env file, if any, the blocks inherit.
+// --no-env-file choose which .env files, if any, the blocks inherit.
 func cmdTUI(args []string) int {
 	args, noSession := extractBool(args, "--no-session")
 	args, envOpts, err := parseEnvFileFlags(args)
@@ -43,7 +43,7 @@ func cmdTUI(args []string) int {
 		return 2
 	}
 	if len(positional) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: exmd DOC [--set KEY=VALUE]... [--theme NAME] [--no-session] [--env-file PATH | --no-env-file]")
+		fmt.Fprintln(os.Stderr, "usage: exmd DOC [--set KEY=VALUE]... [--theme NAME] [--no-session] [--env-file PATH]... [--no-env-file]")
 		return 2
 	}
 
@@ -58,6 +58,7 @@ func cmdTUI(args []string) int {
 	if code != 0 {
 		return code
 	}
+	res.Doc.ApplyEnv(he.layers)
 	return launchTUI(res, sets.toMap(), nil, !noSession, he)
 }
 
@@ -119,7 +120,7 @@ func launchTUI(res *doc.Result, overrides map[string]string, snap *session.Snaps
 	if !saveSessions {
 		model = model.WithoutSessionSaving()
 	}
-	model = model.WithHostEnv(he.env).WithEnvReport(he.report)
+	model = model.WithHostEnv(he.env).WithEnvReport(he.report).WithEnvLayers(he.layers)
 	if he.notice != "" {
 		model = model.AddNotice(he.notice)
 	}

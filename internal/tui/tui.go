@@ -76,6 +76,9 @@ type Model struct {
 	// envReport describes the .env file read at startup, for the settings
 	// Environment page.
 	envReport EnvReport
+	// envLayers seed globals from the environment (doc.ApplyEnv); kept so a
+	// reload can seed the re-read document the same way.
+	envLayers []doc.EnvLayer
 	// track follows the globals and where each value came from.
 	track globalsTrack
 

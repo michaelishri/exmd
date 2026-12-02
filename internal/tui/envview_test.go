@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -33,7 +35,7 @@ func envViewerWith(t *testing.T, report EnvReport, overrides map[string]string, 
 func sampleReport() EnvReport {
 	return EnvReport{Source: ".env", Entries: []dotenv.Report{
 		{Name: "API_KEY", Value: "abc123-secret", Status: dotenv.StatusLoaded},
-		{Name: "REGION", Value: "eu-west-1", Status: dotenv.StatusShadowed},
+		{Name: "REGION", Value: "eu-west-1", Status: dotenv.StatusOverrides},
 		{Name: "TOKEN", Value: "file-token", Status: dotenv.StatusLoaded},
 		{Name: "PATH", Value: "/evil/bin", Status: dotenv.StatusBlocked},
 	}}
@@ -50,8 +52,6 @@ var (
 // gotoEnvPage opens settings and enters the Environment row.
 func gotoEnvPage(m Model) Model {
 	m = pressKey(m, runeKey(','))
-	m = pressKey(m, keyDown)
-	m = pressKey(m, keyDown)
 	return pressKey(m, keyEnt)
 }
 
@@ -64,8 +64,6 @@ func TestEnvironmentRowOpensThePage(t *testing.T) {
 	if !strings.Contains(screen(m), "Environment") {
 		t.Fatal("the menu has no Environment row")
 	}
-	m = pressKey(m, keyDown)
-	m = pressKey(m, keyDown)
 	if m.settings.menuRow != menuRowEnv {
 		t.Fatalf("row = %d, want Environment", m.settings.menuRow)
 	}
@@ -154,8 +152,8 @@ func TestEnvStatusLabels(t *testing.T) {
 	}
 	want := map[string]string{
 		"API_KEY": "loaded",
-		"REGION":  "shell wins",
-		"TOKEN":   "global wins", // declared by the document
+		"REGION":  "overrides shell",
+		"TOKEN":   "sets global", // declared by the document
 		"PATH":    "ignored",
 	}
 	for name, label := range want {
@@ -164,22 +162,22 @@ func TestEnvStatusLabels(t *testing.T) {
 		}
 	}
 	view := screen(m)
-	for _, label := range []string{"loaded", "shell wins", "global wins", "ignored"} {
+	for _, label := range []string{"loaded", "overrides shell", "sets global", "ignored"} {
 		if !strings.Contains(view, label) {
 			t.Errorf("the view is missing %q", label)
 		}
 	}
 }
 
-// A declared global masks the host environment entirely, so it outranks a
-// shell value too.
-func TestDeclaredGlobalOutranksShellWins(t *testing.T) {
+// A declared global takes the file's value as its start, so it reads "sets
+// global" even when the file also replaced a shell value.
+func TestDeclaredGlobalSetByEnvFile(t *testing.T) {
 	defer SetTheme(theme.Dark)
-	r := EnvReport{Source: ".env", Entries: []dotenv.Report{{Name: "TOKEN", Value: "x", Status: dotenv.StatusShadowed}}}
+	r := EnvReport{Source: ".env", Entries: []dotenv.Report{{Name: "TOKEN", Value: "x", Status: dotenv.StatusOverrides}}}
 	m := gotoEnvPage(envViewerWith(t, r, nil, 120, 40))
 	for _, row := range m.envRows() {
-		if row.kind == envRowVar && row.secret && row.label != "global wins" {
-			t.Errorf("label = %q, want global wins", row.label)
+		if row.kind == envRowVar && row.secret && row.label != "sets global" {
+			t.Errorf("label = %q, want sets global", row.label)
 		}
 	}
 }
@@ -283,7 +281,7 @@ func TestEnvNoteWhenPreferenceChangedMidSession(t *testing.T) {
 	m = pressKey(m, runeKey(','))
 	m = pressKey(m, keyDown)
 	m = pressKey(m, keyEnt) // turn .env loading off
-	m = pressKey(m, keyDown)
+	m = pressKey(m, keyUp)
 	m = pressKey(m, keyEnt)
 	view := screen(m)
 	if !strings.Contains(view, "now off — applies next launch") {
@@ -303,7 +301,7 @@ func TestEnvNoteWhenPreferenceChangedMidSession(t *testing.T) {
 	m = pressKey(m, runeKey(','))
 	m = pressKey(m, keyDown)
 	m = pressKey(m, keyEnt)
-	m = pressKey(m, keyDown)
+	m = pressKey(m, keyUp)
 	m = pressKey(m, keyEnt)
 	if !strings.Contains(screen(m), "now on — applies next launch") {
 		t.Error("missing the note for turning loading on")
@@ -315,7 +313,7 @@ func TestEnvNoteWhenPreferenceChangedMidSession(t *testing.T) {
 	m = pressKey(m, runeKey(','))
 	m = pressKey(m, keyDown)
 	m = pressKey(m, keyEnt)
-	m = pressKey(m, keyDown)
+	m = pressKey(m, keyUp)
 	m = pressKey(m, keyEnt)
 	if strings.Contains(screen(m), "applies next launch") {
 		t.Error("an explicit --env-file is unaffected by the preference")
@@ -403,7 +401,7 @@ func TestEnvNavigationSkipsHeaders(t *testing.T) {
 		order = append(order, r.name)
 		m = pressKey(m, runeKey('j'))
 	}
-	want := []string{"API_KEY", "REGION", "TOKEN", "PATH", "GREETING", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN"}
+	want := []string{"API_KEY", "PATH", "REGION", "TOKEN", "GREETING", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN", "TOKEN"}
 	for i, name := range want {
 		if order[i] != name {
 			t.Fatalf("walk = %v, want %v", order, want)
@@ -608,5 +606,86 @@ func TestEnvPageIsReadOnly(t *testing.T) {
 	}
 	if m.track.values["TOKEN"] != "default" {
 		t.Errorf("globals changed: %v", m.track.values)
+	}
+}
+
+func envNames(m Model, header string) []string {
+	var names []string
+	in := false
+	for _, r := range m.envRows() {
+		switch r.kind {
+		case envRowHeader:
+			in = r.text == header
+		case envRowVar:
+			if in {
+				names = append(names, r.name)
+			}
+		}
+	}
+	return names
+}
+
+func TestEnvFileVariablesAreSortedByName(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	r := EnvReport{Source: ".env", Entries: []dotenv.Report{
+		{Name: "ZED", Value: "1", Status: dotenv.StatusLoaded},
+		{Name: "alpha", Value: "1", Status: dotenv.StatusLoaded},
+		{Name: "MID", Value: "1", Status: dotenv.StatusLoaded},
+		{Name: "API", Value: "1", Status: dotenv.StatusOverrides},
+		{Name: "PATH", Value: "1", Status: dotenv.StatusBlocked},
+	}}
+	m := gotoEnvPage(envViewerWith(t, r, nil, 120, 40))
+	want := []string{"API", "MID", "PATH", "ZED", "alpha"}
+	if got := envNames(m, ".env"); !reflect.DeepEqual(got, want) {
+		t.Errorf("names = %v, want %v", got, want)
+	}
+	// Sorting the rows must not disturb the startup report.
+	if m.envReport.Entries[0].Name != "ZED" {
+		t.Error("the report was reordered in place")
+	}
+	if got := m.settings.envCursor; got != 0 {
+		t.Errorf("cursor = %d", got)
+	}
+	if r, _ := m.envSelected(); r.name != "API" {
+		t.Errorf("first selection = %q, want the first name in sorted order", r.name)
+	}
+}
+
+// The selected variable's name in the sidebar footer lines up with its value
+// below it: both start two columns in.
+func TestEnvFooterNameIsIndentedOneMoreSpace(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	m := gotoEnvPage(envViewerWith(t, sampleReport(), nil, 120, 40))
+	m = pressKey(m, runeKey('s'))
+	col := func(line, needle string) int {
+		i := strings.Index(line, needle)
+		if i < 0 {
+			return -1
+		}
+		return utf8.RuneCountInString(line[:i])
+	}
+	lines := strings.Split(screen(m), "\n")
+	for i, line := range lines {
+		if !strings.Contains(line, "API_KEY  ·  loaded") {
+			continue
+		}
+		nameCol, valueCol := col(line, "API_KEY"), col(lines[i+1], "abc123-secret")
+		if nameCol < 0 || nameCol != valueCol {
+			t.Fatalf("name at column %d, value at %d:\n%s\n%s", nameCol, valueCol, line, lines[i+1])
+		}
+		return
+	}
+	t.Fatal("no footer head found")
+}
+
+func TestEnvFooterLongNameStaysInsidePane(t *testing.T) {
+	defer SetTheme(theme.Dark)
+	long := strings.Repeat("N", 60)
+	r := EnvReport{Source: ".env", Entries: []dotenv.Report{{Name: long, Value: "v", Status: dotenv.StatusLoaded}}}
+	m := gotoEnvPage(envViewerWith(t, r, nil, 120, 40))
+	for _, line := range strings.Split(screen(m), "\n") {
+		if w := ansi.StringWidth(line); w > 120 {
+			t.Fatalf("line is %d columns wide: %q", w, line)
+		}
 	}
 }

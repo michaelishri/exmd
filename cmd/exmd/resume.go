@@ -10,7 +10,7 @@ import (
 	"github.com/michaelishri/exmd/internal/termsafe"
 )
 
-const resumeUsage = `exmd DOC --resume [--set KEY=VALUE]... [--theme NAME] [--no-session] [--env-file PATH | --no-env-file]
+const resumeUsage = `exmd DOC --resume [--set KEY=VALUE]... [--theme NAME] [--no-session] [--env-file PATH]... [--no-env-file]
                      reopen the last saved session for DOC (--resume may precede DOC)
 exmd --resume --list list saved sessions
 exmd --resume --prune
@@ -135,13 +135,14 @@ func cmdResume(args []string) int {
 	if res == nil {
 		return code
 	}
-	if err := snap.Validate(res.Doc, sets.toMap()); err != nil {
-		fmt.Fprintf(os.Stderr, "exmd: cannot resume %s: %v\n", path, err)
-		return 2
-	}
 	he, code := loadHostEnv(envOpts)
 	if code != 0 {
 		return code
+	}
+	res.Doc.ApplyEnv(he.layers)
+	if err := snap.Validate(res.Doc, sets.toMap()); err != nil {
+		fmt.Fprintf(os.Stderr, "exmd: cannot resume %s: %v\n", path, err)
+		return 2
 	}
 	return launchTUI(res, sets.toMap(), snap, !noSession, he)
 }

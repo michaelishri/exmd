@@ -27,6 +27,7 @@ func (m *Model) saveSession() {
 	if m.snap == nil {
 		return
 	}
+	m.snap.DropEnvSeeds(m.doc)
 	if err := writeSession(m.doc.Path, m.snap); err != nil {
 		m.flash = "cannot save session: " + err.Error()
 		return

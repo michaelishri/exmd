@@ -80,19 +80,20 @@ func TestBlocksSeeEnvFileVariables(t *testing.T) {
 	}
 }
 
-func TestRealEnvironmentBeatsEnvFile(t *testing.T) {
+func TestEnvFileBeatsRealEnvironment(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("API_KEY", "from-shell")
 	m, _ := hostEnvViewer(t, merged(t, "API_KEY=from-file\n"))
 	m = runBlockAt(t, m, 0)
-	if got := blockText(m, 0); !strings.Contains(got, "[from-shell]") || strings.Contains(got, "from-file") {
-		t.Errorf("output = %q, want the shell value", got)
+	if got := blockText(m, 0); !strings.Contains(got, "[from-file]") || strings.Contains(got, "from-shell") {
+		t.Errorf("output = %q, want the .env value", got)
 	}
 }
 
-// TestDeclaredGlobalsBeatEnvFile: masking (SPEC.md §2.2) applies to .env
-// values exactly as it does to the real environment.
-func TestDeclaredGlobalsBeatEnvFile(t *testing.T) {
+// TestDeclaredGlobalsMaskHostEnvironment: masking (SPEC.md §2.2) hides the
+// host copy of a declared name, whatever the .env file says. The file reaches
+// a global only through doc.ApplyEnv (see envseed_test.go).
+func TestDeclaredGlobalsMaskHostEnvironment(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m, _ := hostEnvViewer(t, merged(t, "API_KEY=k\nMASKED=from-file\nBARE=from-file\n"))
 	m = runBlockAt(t, m, 0)

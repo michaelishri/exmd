@@ -50,6 +50,10 @@ type Document struct {
 	// bare key: declared, starts absent.
 	Globals map[string]*string
 
+	// EnvSeeds holds the starting values environment layers gave globals
+	// (see ApplyEnv); it is empty until a launcher applies them.
+	EnvSeeds map[string]EnvSeed
+
 	Blocks   []*Block
 	Headings []*Heading
 }

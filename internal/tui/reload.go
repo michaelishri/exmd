@@ -30,6 +30,7 @@ func (m *Model) reloadDocument() {
 		return
 	}
 	res.Sort()
+	res.Doc.ApplyEnv(m.envLayers)
 
 	// Remember the heading the reader was on; outline indices shift when a
 	// document changes, so restore it by label after the rebuild.
