@@ -281,15 +281,16 @@ func TestSettingsMenuNavigation(t *testing.T) {
 		{"up at top stays", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowTheme},
 		{"k at top stays", runeKey('k'), menuRowTheme},
 		{"down moves", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowEnvFile},
-		{"down at bottom stays", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowEnvFile},
-		{"j at bottom stays", runeKey('j'), menuRowEnvFile},
-		{"up moves back", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowTheme},
-		{"j moves down", runeKey('j'), menuRowEnvFile},
+		{"down again", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowEnv},
+		{"down at bottom stays", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowEnv},
+		{"j at bottom stays", runeKey('j'), menuRowEnv},
+		{"up moves back", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowEnvFile},
 		{"k moves up", runeKey('k'), menuRowTheme},
-		{"tab moves down", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowEnvFile},
+		{"j moves down", runeKey('j'), menuRowEnvFile},
+		{"tab moves down", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowEnv},
 		{"tab wraps", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowTheme},
-		{"shift+tab wraps", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowEnvFile},
-		{"shift+tab moves up", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowTheme},
+		{"shift+tab wraps", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowEnv},
+		{"shift+tab moves up", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowEnvFile},
 	} {
 		m = pressKey(m, tc.key)
 		if m.settings.menuRow != tc.want {
