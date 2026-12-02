@@ -272,9 +272,7 @@ func (m Model) envDetailLines(r envRow, width int) []string {
 	var out []string
 	for _, line := range strings.Split(strings.ReplaceAll(r.value, "\t", "⇥"), "\n") {
 		line = termsafe.Visible(line)
-		for _, part := range strings.Split(ansi.Hardwrap(line, max(1, width), true), "\n") {
-			out = append(out, part)
-		}
+		out = append(out, strings.Split(ansi.Hardwrap(line, max(1, width), true), "\n")...)
 	}
 	if len(out) > maxLines {
 		out = out[:maxLines]
