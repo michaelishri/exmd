@@ -42,6 +42,7 @@ type inlineState struct {
 	done      bool
 	stale     bool
 	lines     []string // complete output lines, the most recent maxBlockLines
+	widths    []int    // display width of each line in lines, tabs expanded
 	dropped   int      // earlier lines discarded to stay within maxBlockLines
 	pending   string   // trailing partial line, raw
 	overflow  bool     // pending reached maxLineBytes; the rest of the line is dropped
@@ -50,12 +51,14 @@ type inlineState struct {
 	status    int
 	result    *exec.RunResult
 	err       error
-	box       []string // cached box lines
-	rendered  []string // rendered output rows, one per line in lines
-	boxWidth  int      // width used for rendered
-	boxIndent int      // indent used for rendered
-	boxTheme  string   // theme used for rendered
-	urlIndex  int      // next URL to copy from this block's output
+	box       []string   // cached box lines
+	rendered  [][]string // rendered rows of each line in lines (several when wrapped)
+	boxWidth  int        // width used for rendered
+	boxX      int        // sideways offset used for rendered
+	boxWrap   bool       // wrapping used for rendered
+	boxIndent int        // indent used for rendered
+	boxTheme  string     // theme used for rendered
+	urlIndex  int        // next URL to copy from this block's output
 
 	// revealAt ends the clear hold of the latest run: until then the box
 	// shows only the running row (see clearHold). showsRunning records
@@ -68,6 +71,10 @@ type inlineState struct {
 	// expanded shows every kept line of a block whose fence limits its
 	// output with tail=N (toggled with o).
 	expanded bool
+
+	// xOffset is how many columns the output is scrolled to the left, when
+	// its long lines are scrolled instead of wrapped.
+	xOffset int
 
 	ch       chan exec.Event
 	finished chan struct{} // closed when the engine run returns
@@ -185,9 +192,9 @@ func (m *Model) beginInlineRun() tea.Cmd {
 	// running row until the new output is revealed.
 	st.rerun = st.done
 	st.revealAt = time.Now().Add(clearHold)
-	st.expanded = false
+	st.expanded, st.xOffset = false, 0
 	st.active, st.done, st.stale = true, false, false
-	st.lines, st.pending, st.result, st.err = nil, "", nil, nil
+	st.lines, st.widths, st.pending, st.result, st.err = nil, nil, "", nil, nil
 	st.status, st.box, st.urlIndex = 0, nil, 0
 	st.dropped, st.overflow, st.urlsValid = 0, false, false
 
@@ -349,25 +356,42 @@ func (m *Model) rebuildInlineBox(index int) {
 	}
 	w := m.content.Width()
 	indent := m.inlineIndent(index)
-	// A resize, a theme change or a new run invalidates the rendered rows.
-	// Otherwise only the lines added since the last event need styling
-	// (write drops rendered rows together with the lines they show).
+	wrap := m.wrapOutput
+	room := m.outputRoom(index)
+	st.xOffset = clamp(st.xOffset, 0, m.outputMaxOffset(index))
+	// A resize, a theme change, a scroll or a new run invalidates the
+	// rendered rows. Otherwise only the lines added since the last event
+	// need styling (write drops rendered rows together with the lines they
+	// show).
 	if st.boxWidth != w || st.boxIndent != indent || st.boxTheme != m.theme.Name ||
-		len(st.rendered) > len(st.lines) {
+		st.boxX != st.xOffset || st.boxWrap != wrap || len(st.rendered) > len(st.lines) {
 		st.rendered = nil
 		st.boxWidth, st.boxIndent, st.boxTheme = w, indent, m.theme.Name
+		st.boxX, st.boxWrap = st.xOffset, wrap
 	}
 
 	surface := lipgloss.NewStyle().Background(lipgloss.Color(string(m.theme.ExecPanel)))
 	body := surface.Foreground(lipgloss.Color(string(m.theme.Text)))
 	muted := surface.Foreground(lipgloss.Color(string(m.theme.TextMuted)))
 	prefix := strings.Repeat(" ", max(0, indent-1)) // one plain column is already there
-	room := max(0, w-1-len(prefix))
 	row := func(style lipgloss.Style, text string) string {
 		return " " + style.Render(prefix+fitCells(text, room))
 	}
+	// outputRows draws one output line: wrapped onto as many rows as it
+	// needs, or as a single row showing the part from the sideways offset.
+	outputRows := func(line string) []string {
+		if wrap {
+			parts := wrapCells(line, room)
+			rows := make([]string, len(parts))
+			for i, part := range parts {
+				rows[i] = row(body, part)
+			}
+			return rows
+		}
+		return []string{" " + body.Render(prefix) + scrollWindow(line, st.xOffset, room, body, muted)}
+	}
 	for i := len(st.rendered); i < len(st.lines); i++ {
-		st.rendered = append(st.rendered, row(body, st.lines[i]))
+		st.rendered = append(st.rendered, outputRows(st.lines[i]))
 	}
 
 	now := time.Now()
@@ -386,10 +410,12 @@ func (m *Model) rebuildInlineBox(index int) {
 		} else if st.dropped > 0 {
 			lines = append(lines, row(muted, fmt.Sprintf("… %d earlier line(s) not shown", st.dropped)))
 		}
-		lines = append(lines, visible...)
+		for _, rows := range visible {
+			lines = append(lines, rows...)
+		}
 		if st.active && (st.pending != "" || st.overflow) {
 			// The line still being written, e.g. a progress bar.
-			lines = append(lines, row(body, cleanOutputLine(st.pending)))
+			lines = append(lines, outputRows(cleanOutputLine(st.pending))...)
 		}
 	}
 	if running {

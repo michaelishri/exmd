@@ -46,6 +46,7 @@ func TestSettingsOpenAndPages(t *testing.T) {
 
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.settings.page != settingsThemePage {
 		t.Fatalf("page = %v, want theme list", m.settings.page)
@@ -90,6 +91,7 @@ func TestSettingsFooterBand(t *testing.T) {
 
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	band = sidebar(m, 2)
 	if !strings.Contains(ansi.Strip(band), "preview") {
@@ -110,6 +112,7 @@ func TestSettingsLivePreviewAndRevert(t *testing.T) {
 	original := m.theme.Name
 
 	m = pressKey(m, runeKey(','))
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -150,6 +153,7 @@ func TestSettingsCommitSaves(t *testing.T) {
 	m = pressKey(m, runeKey(','))
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	want := m.theme.Name
@@ -177,6 +181,7 @@ func TestSettingsSaveFailureKeepsSessionTheme(t *testing.T) {
 
 	m := newViewer(t, 120, 40)
 	m = pressKey(m, runeKey(','))
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -218,6 +223,7 @@ func TestSettingsCommitKeepsOtherPreferences(t *testing.T) {
 	}
 	m := newViewer(t, 120, 40)
 	m = pressKey(m, runeKey(','))
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -267,12 +273,13 @@ func TestSettingsMenuOrder(t *testing.T) {
 	view := ansi.Strip(m.View().Content)
 	envAt := strings.Index(view, "Environment")
 	fileAt := strings.Index(view, "Load .env file: on")
+	wrapAt := strings.Index(view, "Wrap output: off")
 	themeAt := strings.Index(view, "Theme")
-	if envAt < 0 || fileAt < 0 || themeAt < 0 {
+	if envAt < 0 || fileAt < 0 || wrapAt < 0 || themeAt < 0 {
 		t.Fatalf("menu is missing a row:\n%s", view)
 	}
-	if !(envAt < fileAt && fileAt < themeAt) {
-		t.Fatalf("want Environment, Load .env file, Theme in that order:\n%s", view)
+	if !(envAt < fileAt && fileAt < wrapAt && wrapAt < themeAt) {
+		t.Fatalf("want Environment, Load .env file, Wrap output, Theme in that order:\n%s", view)
 	}
 	if m.settings.menuRow != menuRowEnv {
 		t.Fatalf("menu starts on row %d, want Environment", m.settings.menuRow)
@@ -295,16 +302,19 @@ func TestSettingsMenuNavigation(t *testing.T) {
 		{"up at top stays", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowEnv},
 		{"k at top stays", runeKey('k'), menuRowEnv},
 		{"down moves", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowEnvFile},
-		{"down again", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowTheme},
+		{"down again", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowWrap},
+		{"down to the last row", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowTheme},
 		{"down at bottom stays", tea.KeyPressMsg{Code: tea.KeyDown}, menuRowTheme},
 		{"j at bottom stays", runeKey('j'), menuRowTheme},
-		{"up moves back", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowEnvFile},
-		{"k moves up", runeKey('k'), menuRowEnv},
+		{"up moves back", tea.KeyPressMsg{Code: tea.KeyUp}, menuRowWrap},
+		{"k moves up", runeKey('k'), menuRowEnvFile},
+		{"k again", runeKey('k'), menuRowEnv},
 		{"j moves down", runeKey('j'), menuRowEnvFile},
-		{"tab moves down", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowTheme},
+		{"tab moves down", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowWrap},
+		{"tab again", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowTheme},
 		{"tab wraps", tea.KeyPressMsg{Code: tea.KeyTab}, menuRowEnv},
 		{"shift+tab wraps", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowTheme},
-		{"shift+tab moves up", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowEnvFile},
+		{"shift+tab moves up", tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, menuRowWrap},
 	} {
 		m = pressKey(m, tc.key)
 		if m.settings.menuRow != tc.want {
@@ -345,6 +355,7 @@ func TestSettingsEnterOnThemeStillOpensThemePage(t *testing.T) {
 	defer SetTheme(theme.Dark)
 	settingsConfig(t, nil)
 	m := openSettings(t)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -413,6 +424,7 @@ func TestThemeCommitKeepsEnvFilePreference(t *testing.T) {
 	off := false
 	read := settingsConfig(t, &config.Config{LoadEnvFile: &off})
 	m := openSettings(t)
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})

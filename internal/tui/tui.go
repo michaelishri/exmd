@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/michaelishri/exmd/internal/config"
 	"github.com/michaelishri/exmd/internal/doc"
 	"github.com/michaelishri/exmd/internal/exec"
 	"github.com/michaelishri/exmd/internal/render"
@@ -65,10 +66,11 @@ type Model struct {
 	// rebuilt by setContent. Mouse selection only repaints from it.
 	raw []string
 
-	overrides map[string]string
-	theme     theme.Theme
-	styles    styles               // derived from theme
-	profile   colorprofile.Profile // what the terminal can display
+	overrides  map[string]string
+	theme      theme.Theme
+	styles     styles               // derived from theme
+	profile    colorprofile.Profile // what the terminal can display
+	wrapOutput bool                 // wrap long output lines instead of scrolling them
 
 	// hostEnv is the host environment blocks run with (SPEC.md §4.2); nil
 	// means the process environment.
@@ -161,6 +163,9 @@ func NewWithSnapshot(res *doc.Result, overrides map[string]string, snap *session
 		saveEnabled: true,
 	}
 	m.content.MouseWheelEnabled = true
+	if cfg, err := config.Load(); err == nil {
+		m.wrapOutput = cfg.WrapOutputEnabled()
+	}
 	// The document is laid out to the pane width; there is nothing to scroll
 	// sideways, so left/right (and h/l) must not shift it.
 	m.content.SetHorizontalStep(0)
@@ -635,6 +640,12 @@ func (m *Model) handleBlockKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case "o":
 			m.toggleTail()
 			return nil, true
+		case "left", "h":
+			m.scrollOutput(-scrollStep)
+			return nil, true
+		case "right", "l":
+			m.scrollOutput(scrollStep)
+			return nil, true
 		case "g":
 			m.selectBlock(0)
 			return nil, true
@@ -1042,6 +1053,9 @@ func (m Model) keyHints() string {
 		hints = []string{"j/k blocks", "enter run", "c copy"}
 		// The tail toggle sits early so a narrow footer does not cut it.
 		if hint := m.tailHint(); hint != "" {
+			hints = append(hints, hint)
+		}
+		if hint := m.scrollHint(); hint != "" {
 			hints = append(hints, hint)
 		}
 		hints = append(hints, "r reload", "esc back", "q quit")

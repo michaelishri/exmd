@@ -134,6 +134,32 @@ func TestLoadEnvFileRoundTrips(t *testing.T) {
 	}
 }
 
+// TestWrapOutputDefaultsOffAndRoundTrips: wrapping is off unless saved on,
+// and saving it leaves the other preferences alone.
+func TestWrapOutputDefaultsOffAndRoundTrips(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if (Config{}).WrapOutputEnabled() {
+		t.Fatal("wrapping must default to off")
+	}
+	on, off := true, false
+	if err := Save(Config{Theme: "nord", LoadEnvFile: &off, WrapOutput: &on}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.WrapOutputEnabled() || c.Theme != "nord" || c.EnvFileEnabled() {
+		t.Errorf("round trip lost a value: %+v", c)
+	}
+	if err := Save(Config{WrapOutput: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := Load(); c.WrapOutputEnabled() || c.WrapOutput == nil {
+		t.Errorf("an explicit false must stay false: %+v", c)
+	}
+}
+
 // TestSaveIsAtomic: saving replaces the file in one step and leaves no
 // temporary files behind.
 func TestSaveIsAtomic(t *testing.T) {

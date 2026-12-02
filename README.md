@@ -90,7 +90,7 @@ own palette in charge.
 
 ### Settings
 
-Press **`,`** in the TUI to open the settings panel in the sidebar. It has three
+Press **`,`** in the TUI to open the settings panel in the sidebar. It has four
 rows.
 
 The first row, **Environment**, opens a read-only viewer for troubleshooting
@@ -100,7 +100,13 @@ The second row, **Load .env file**, turns [`.env` loading](#environment-files)
 on or off; **Enter** flips it and saves it as `load_env_file: true|false`. The
 change applies the next time exmd starts.
 
-The third row, **Theme**, scrolls the full palette list; the whole reader
+The third row, **Wrap output**, chooses what happens to output lines wider than
+the pane: off (the default) cuts them and lets you
+[scroll sideways](#long-output-lines); on wraps them onto the next rows.
+**Enter** flips it, saves it as `wrap_output: true|false`, and redraws every
+output box at once.
+
+The fourth row, **Theme**, scrolls the full palette list; the whole reader
 repaints as you move the cursor. **Enter** saves the highlighted theme, **Esc**
 cancels and restores the previous one. The choice is saved to
 `$XDG_CONFIG_HOME/exmd/config.yaml` (or `~/.config/exmd/config.yaml`) as
@@ -137,6 +143,17 @@ the text pane to select any on-screen text; releasing copies the selection to
 the clipboard as plain text. When the focused block's output contains `http://`
 or `https://` links, **`u`** copies a URL — pressing it again cycles through
 the URLs in that output.
+
+#### Long output lines
+
+Output lines wider than the pane are cut at its edge, with a dim `›` showing
+that the line goes on. With a block selected, **`→`** or **`l`** scrolls that
+block's output sideways (8 columns a press) and **`←`** or **`h`** scrolls it
+back; a `‹` marks a line scrolled past its start. Only the selected block's
+output moves: the code, the prose and other blocks' output stay put, and
+rerunning the block starts it at the left again. The keys do nothing when every
+line fits, and `c` still copies the full output. To wrap long lines instead, turn
+on **Wrap output** in the [settings](#settings).
 
 ### Environment files
 
