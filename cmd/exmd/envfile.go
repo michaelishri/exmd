@@ -9,6 +9,7 @@ import (
 	"github.com/michaelishri/exmd/internal/config"
 	"github.com/michaelishri/exmd/internal/dotenv"
 	"github.com/michaelishri/exmd/internal/termsafe"
+	"github.com/michaelishri/exmd/internal/tui"
 )
 
 // defaultEnvFile is read from the directory exmd is run in, not from the
@@ -48,6 +49,7 @@ func parseEnvFileFlags(args []string) ([]string, envFileOpts, error) {
 type hostEnv struct {
 	env    []string
 	notice string
+	report tui.EnvReport
 }
 
 // resolveHostEnv decides whether to read a .env file and, if so, merges it
@@ -57,18 +59,18 @@ type hostEnv struct {
 // An explicit --env-file must exist and overrides the preference.
 func resolveHostEnv(o envFileOpts, environ []string) (hostEnv, error) {
 	if o.disabled {
-		return hostEnv{}, nil
+		return hostEnv{report: tui.EnvReport{Note: "turned off by --no-env-file"}}, nil
 	}
 	path, explicit := defaultEnvFile, o.path != ""
 	if explicit {
 		path = o.path
 	} else if cfg, err := config.Load(); err == nil && !cfg.EnvFileEnabled() {
-		return hostEnv{}, nil
+		return hostEnv{report: tui.EnvReport{Note: "turned off in settings", PrefOff: true}}, nil
 	}
 
 	entries, err := dotenv.Load(path)
 	if dotenv.IsNotExist(err) && !explicit {
-		return hostEnv{}, nil
+		return hostEnv{report: tui.EnvReport{Source: path, Note: "no .env file in the current directory"}}, nil
 	}
 	if err != nil {
 		return hostEnv{}, err
@@ -82,7 +84,11 @@ func resolveHostEnv(o envFileOpts, environ []string) (hostEnv, error) {
 	if len(res.Blocked) > 0 {
 		parts = append(parts, "ignored "+strings.Join(res.Blocked, ", ")+" (not allowed from a .env file)")
 	}
-	return hostEnv{env: res.Env, notice: strings.Join(parts, " — ")}, nil
+	report := tui.EnvReport{Source: path, Entries: res.Report, Explicit: explicit}
+	if len(res.Report) == 0 {
+		report.Note = "the file has no variables"
+	}
+	return hostEnv{env: res.Env, notice: strings.Join(parts, " — "), report: report}, nil
 }
 
 // loadHostEnv is resolveHostEnv for the real process, reporting failures the

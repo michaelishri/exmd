@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/michaelishri/exmd/internal/config"
+	"github.com/michaelishri/exmd/internal/dotenv"
 	"github.com/michaelishri/exmd/internal/session"
 )
 
@@ -374,4 +375,65 @@ func TestUsageMentionsEnvFile(t *testing.T) {
 	if !strings.Contains(resumeUsage, "--no-env-file") {
 		t.Error("resume usage is missing --no-env-file")
 	}
+}
+
+func TestResolveHostEnvReport(t *testing.T) {
+	t.Run("loaded", func(t *testing.T) {
+		_, cwd := envSandbox(t)
+		writeEnvFile(t, cwd, ".env", "A=file\nB=file\nPATH=/evil\n")
+		he, err := resolveHostEnv(envFileOpts{}, []string{"A=real"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := he.report
+		if r.Source != ".env" || r.Note != "" || r.Explicit || r.PrefOff {
+			t.Errorf("report = %+v", r)
+		}
+		got := map[string]dotenv.Status{}
+		for _, e := range r.Entries {
+			got[e.Name] = e.Status
+		}
+		want := map[string]dotenv.Status{"A": dotenv.StatusShadowed, "B": dotenv.StatusLoaded, "PATH": dotenv.StatusBlocked}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("statuses = %v, want %v", got, want)
+		}
+	})
+	t.Run("explicit file", func(t *testing.T) {
+		_, cwd := envSandbox(t)
+		writeEnvFile(t, cwd, "x.env", "A=1\n")
+		he, err := resolveHostEnv(envFileOpts{path: "x.env"}, nil)
+		if err != nil || he.report.Source != "x.env" || !he.report.Explicit {
+			t.Fatalf("report = %+v, err = %v", he.report, err)
+		}
+	})
+	t.Run("missing default", func(t *testing.T) {
+		envSandbox(t)
+		he, _ := resolveHostEnv(envFileOpts{}, nil)
+		if he.report.Note != "no .env file in the current directory" || len(he.report.Entries) != 0 || he.env != nil {
+			t.Errorf("report = %+v", he.report)
+		}
+	})
+	t.Run("empty file", func(t *testing.T) {
+		_, cwd := envSandbox(t)
+		writeEnvFile(t, cwd, ".env", "# nothing here\n")
+		he, _ := resolveHostEnv(envFileOpts{}, nil)
+		if he.report.Note != "the file has no variables" || he.report.Source != ".env" {
+			t.Errorf("report = %+v", he.report)
+		}
+	})
+	t.Run("flag off", func(t *testing.T) {
+		envSandbox(t)
+		he, _ := resolveHostEnv(envFileOpts{disabled: true}, nil)
+		if he.report.Note != "turned off by --no-env-file" || he.report.PrefOff || he.env != nil {
+			t.Errorf("report = %+v", he.report)
+		}
+	})
+	t.Run("preference off", func(t *testing.T) {
+		envSandbox(t)
+		setLoadEnvFile(t, false)
+		he, _ := resolveHostEnv(envFileOpts{}, nil)
+		if he.report.Note != "turned off in settings" || !he.report.PrefOff || he.env != nil {
+			t.Errorf("report = %+v", he.report)
+		}
+	})
 }

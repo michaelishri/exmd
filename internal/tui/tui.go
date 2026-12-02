@@ -73,6 +73,9 @@ type Model struct {
 	// hostEnv is the host environment blocks run with (SPEC.md §4.2); nil
 	// means the process environment.
 	hostEnv []string
+	// envReport describes the .env file read at startup, for the settings
+	// Environment page.
+	envReport EnvReport
 
 	// blockSel is the executable block highlighted in the text area
 	// (index into the document's blocks); -1 when block selection is off.

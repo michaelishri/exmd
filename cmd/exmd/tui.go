@@ -119,7 +119,7 @@ func launchTUI(res *doc.Result, overrides map[string]string, snap *session.Snaps
 	if !saveSessions {
 		model = model.WithoutSessionSaving()
 	}
-	model = model.WithHostEnv(he.env)
+	model = model.WithHostEnv(he.env).WithEnvReport(he.report)
 	if he.notice != "" {
 		model = model.AddNotice(he.notice)
 	}
