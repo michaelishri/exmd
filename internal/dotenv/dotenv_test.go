@@ -189,24 +189,31 @@ func TestLoadParseErrorNamesFileAndLine(t *testing.T) {
 	}
 }
 
-func TestMergeProcessWins(t *testing.T) {
+func TestMergeFileWins(t *testing.T) {
 	res := Merge(
 		[]string{"A=real", "Z=keep"},
 		[]Entry{{"A", "file"}, {"B", "file-b"}},
 	)
-	want := []string{"A=real", "Z=keep", "B=file-b"}
+	want := []string{"A=file", "Z=keep", "B=file-b"}
 	if !reflect.DeepEqual(res.Env, want) {
 		t.Errorf("Env = %v, want %v", res.Env, want)
 	}
-	if res.Loaded != 1 {
-		t.Errorf("Loaded = %d, want 1 (the shadowed name is not counted)", res.Loaded)
+	if res.Loaded != 2 {
+		t.Errorf("Loaded = %d, want 2 (a replaced value counts)", res.Loaded)
 	}
 }
 
-func TestMergeEmptyProcessValueStillWins(t *testing.T) {
+func TestMergeFileValueReplacesAnEmptyProcessValue(t *testing.T) {
 	res := Merge([]string{"A="}, []Entry{{"A", "file"}})
-	if !reflect.DeepEqual(res.Env, []string{"A="}) || res.Loaded != 0 {
-		t.Errorf("an empty real value must still win: %+v", res)
+	if !reflect.DeepEqual(res.Env, []string{"A=file"}) || res.Loaded != 1 {
+		t.Errorf("the file must win over an empty real value: %+v", res)
+	}
+}
+
+func TestMergeDuplicateProcessEntriesCollapse(t *testing.T) {
+	res := Merge([]string{"A=1", "A=2"}, []Entry{{"A", "file"}})
+	if !reflect.DeepEqual(res.Env, []string{"A=file"}) {
+		t.Errorf("Env = %v", res.Env)
 	}
 }
 
@@ -248,7 +255,7 @@ func TestMergeReportsEveryEntryInFileOrder(t *testing.T) {
 	})
 	want := []Report{
 		{"B", "two", StatusLoaded},
-		{"SHELL", "file", StatusShadowed},
+		{"SHELL", "file", StatusOverrides},
 		{"PATH", "/evil", StatusBlocked},
 		{"A", "", StatusLoaded},
 	}
@@ -263,14 +270,14 @@ func TestMergeEmptyInputsHaveEmptyReport(t *testing.T) {
 	}
 }
 
-// TestMergeRepeatedNamesAreAddedOnce guards callers that build entries by
-// hand: Parse already removes repeats, but Merge must not rely on it.
-func TestMergeRepeatedNamesAreAddedOnce(t *testing.T) {
+// TestMergeRepeatedNamesLastWins guards callers that build entries by hand:
+// Parse already removes repeats, but Merge must still give one answer.
+func TestMergeRepeatedNamesLastWins(t *testing.T) {
 	res := Merge(nil, []Entry{{"A", "1"}, {"A", "2"}})
-	if !reflect.DeepEqual(res.Env, []string{"A=1"}) || res.Loaded != 1 {
+	if !reflect.DeepEqual(res.Env, []string{"A=2"}) || res.Loaded != 1 {
 		t.Errorf("Env = %v, Loaded = %d", res.Env, res.Loaded)
 	}
-	if len(res.Report) != 2 || res.Report[1].Status != StatusShadowed {
+	if len(res.Report) != 2 || res.Report[1].Status != StatusOverrides {
 		t.Errorf("Report = %v", res.Report)
 	}
 }

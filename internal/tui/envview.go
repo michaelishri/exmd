@@ -62,7 +62,9 @@ func (m Model) envRows() []envRow {
 	case !m.settings.envFile && !r.PrefOff && !r.Explicit && len(r.Entries) > 0:
 		rows = append(rows, envRow{kind: envRowNote, text: "now off — applies next launch"})
 	}
-	for _, e := range r.Entries {
+	entries := append([]dotenv.Report(nil), r.Entries...)
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+	for _, e := range entries {
 		rows = append(rows, envRow{
 			kind: envRowVar, name: e.Name, value: e.Value, secret: true,
 			label: m.envStatus(e),
@@ -80,8 +82,11 @@ func (m Model) envRows() []envRow {
 	}
 	for _, name := range names {
 		v, present := m.track.values[name]
-		row := envRow{kind: envRowVar, name: name, value: v, absent: !present}
 		src := m.track.src[name]
+		// A value that came from the environment can be a secret, so it is
+		// hidden like a .env value until the reader asks.
+		row := envRow{kind: envRowVar, name: name, value: v, absent: !present,
+			secret: present && src.kind == originEnv}
 		switch {
 		case present:
 			row.label = src.String()
@@ -95,17 +100,23 @@ func (m Model) envRows() []envRow {
 	return rows
 }
 
-// envStatus says what blocks see for one .env entry. A declared global masks
-// the host environment entirely (SPEC.md §2.2), so it outranks the shell.
+// envStatus says what blocks see for one .env entry. The file beats the shell;
+// a later --env-file or --set beats the file (SPEC.md §2.2).
 func (m Model) envStatus(e dotenv.Report) string {
 	if e.Status == dotenv.StatusBlocked {
 		return "ignored"
 	}
 	if _, declared := m.doc.Globals[e.Name]; declared {
-		return "global wins"
+		if _, set := m.overrides[e.Name]; set {
+			return "--set wins"
+		}
+		if seed, ok := m.doc.EnvSeeds[e.Name]; ok && seed.Source != m.envReport.Source {
+			return "overridden by " + seed.Source
+		}
+		return "sets global"
 	}
-	if e.Status == dotenv.StatusShadowed {
-		return "shell wins"
+	if e.Status == dotenv.StatusOverrides {
+		return "overrides shell"
 	}
 	return "loaded"
 }
@@ -249,7 +260,7 @@ func (m Model) renderEnvPage(rows []string, width int, base, title, selected lip
 	if r.label != "" {
 		head += "  ·  " + envCell(r.label)
 	}
-	rows[top+1] = title.Render(" " + ansi.Truncate(head, width-2, "…"))
+	rows[top+1] = title.Render("  " + ansi.Truncate(head, width-3, "…"))
 	for i, line := range m.envDetailLines(r, width-4) {
 		if top+2+i < height {
 			rows[top+2+i] = base.Render("  " + line)

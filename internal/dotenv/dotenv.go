@@ -216,11 +216,12 @@ var blockedPrefixes = []string{"LD_", "DYLD_", "BASH_FUNC_", "__MDEXEC_"}
 type Status int
 
 const (
-	// StatusLoaded means blocks see the entry's value.
+	// StatusLoaded means the name was not in the process environment and the
+	// file added it.
 	StatusLoaded Status = iota
-	// StatusShadowed means the process environment already had the name, so
-	// its value is used and the file's is not.
-	StatusShadowed
+	// StatusOverrides means the process environment had the name and the
+	// file's value replaced it.
+	StatusOverrides
 	// StatusBlocked means the name is Blocked and was ignored.
 	StatusBlocked
 )
@@ -235,10 +236,11 @@ type Report struct {
 
 // Result is the outcome of merging a .env file into an environment.
 type Result struct {
-	// Env is the merged environment: the process entries first, in their
-	// original order, then the .env additions.
+	// Env is the merged environment: the process entries in their original
+	// order with file values replacing theirs, then the names the file added.
 	Env []string
-	// Loaded counts the .env names added to the environment.
+	// Loaded counts the .env names that reached the environment, whether
+	// they were added or replaced a process value.
 	Loaded int
 	// Blocked lists the names ignored because they are Blocked, sorted.
 	Blocked []string
@@ -246,28 +248,37 @@ type Result struct {
 	Report []Report
 }
 
-// Merge adds entries under process: a name already present in process keeps
-// its process value. Blocked names are skipped and reported.
+// Merge applies entries over process: the file wins, so a name the process
+// already has takes the file's value. Blocked names are skipped and reported.
 func Merge(process []string, entries []Entry) Result {
-	have := make(map[string]struct{}, len(process))
+	res := Result{}
+	index := make(map[string]int, len(process))
+	counted := map[string]bool{}
 	for _, kv := range process {
 		name, _, _ := strings.Cut(kv, "=")
-		have[name] = struct{}{}
+		if _, dup := index[name]; dup {
+			continue
+		}
+		index[name] = len(res.Env)
+		res.Env = append(res.Env, kv)
 	}
-	res := Result{Env: append([]string(nil), process...)}
 	for _, e := range entries {
 		if Blocked(e.Name) {
 			res.Blocked = append(res.Blocked, e.Name)
 			res.Report = append(res.Report, Report{e.Name, e.Value, StatusBlocked})
 			continue
 		}
-		if _, set := have[e.Name]; set {
-			res.Report = append(res.Report, Report{e.Name, e.Value, StatusShadowed})
+		if !counted[e.Name] {
+			counted[e.Name] = true
+			res.Loaded++
+		}
+		if i, set := index[e.Name]; set {
+			res.Env[i] = e.Name + "=" + e.Value
+			res.Report = append(res.Report, Report{e.Name, e.Value, StatusOverrides})
 			continue
 		}
-		have[e.Name] = struct{}{}
+		index[e.Name] = len(res.Env)
 		res.Env = append(res.Env, e.Name+"="+e.Value)
-		res.Loaded++
 		res.Report = append(res.Report, Report{e.Name, e.Value, StatusLoaded})
 	}
 	sort.Strings(res.Blocked)

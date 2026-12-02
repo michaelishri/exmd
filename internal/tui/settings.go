@@ -17,9 +17,9 @@ const (
 
 // The rows of the settings menu, in display order.
 const (
-	menuRowTheme = iota
+	menuRowEnv = iota
 	menuRowEnvFile
-	menuRowEnv
+	menuRowTheme
 	menuRows
 )
 

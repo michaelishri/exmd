@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/michaelishri/exmd/internal/doc"
+	"github.com/michaelishri/exmd/internal/exec"
 )
 
 const flowSource = `---
@@ -370,5 +371,33 @@ func TestSnapshotDirIsPrivate(t *testing.T) {
 	file, _ := Path(p)
 	if info, err = os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode = %v (%v), want 600", info.Mode().Perm(), err)
+	}
+}
+
+func TestDropEnvSeedsKeepsOnlyWhatDiffersFromTheEnvironment(t *testing.T) {
+	d := &doc.Document{Globals: map[string]*string{"A": nil, "B": nil, "C": nil}}
+	d.ApplyEnv([]doc.EnvLayer{{Source: "shell", Vars: []doc.EnvVar{
+		{Name: "A", Value: "secret"}, {Name: "B", Value: "secret"}, {Name: "Z", Value: "z"},
+	}}})
+	s := &Snapshot{
+		Globals: map[string]string{"A": "secret", "B": "changed", "C": "mine"},
+		Runs: []RunSnapshot{{Key: "k", After: exec.SessionState{
+			Globals: map[string]string{"A": "secret", "B": "changed"},
+		}}},
+	}
+	s.DropEnvSeeds(d)
+	if want := map[string]string{"B": "changed", "C": "mine"}; !reflect.DeepEqual(s.Globals, want) {
+		t.Errorf("Globals = %v, want %v", s.Globals, want)
+	}
+	if want := map[string]string{"B": "changed"}; !reflect.DeepEqual(s.Runs[0].After.Globals, want) {
+		t.Errorf("checkpoint = %v, want %v", s.Runs[0].After.Globals, want)
+	}
+}
+
+func TestDropEnvSeedsWithoutSeedsChangesNothing(t *testing.T) {
+	s := &Snapshot{Globals: map[string]string{"A": "1"}}
+	s.DropEnvSeeds(&doc.Document{Globals: map[string]*string{"A": nil}})
+	if s.Globals["A"] != "1" {
+		t.Error("a global with no seed was dropped")
 	}
 }

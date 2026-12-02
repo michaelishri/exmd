@@ -15,12 +15,14 @@ const (
 	originBlock                      // exported by a block
 	originUnset                      // removed by a block
 	originSession                    // restored from a saved session
+	originEnv                        // the shell, a .env file or an --env-file
 )
 
 // origin says where a global's current value, or its absence, came from.
 type origin struct {
 	kind  originKind
-	block int // 1-based block number for originBlock and originUnset
+	block int    // 1-based block number for originBlock and originUnset
+	from  string // the environment layer for originEnv
 }
 
 func (o origin) String() string {
@@ -35,6 +37,8 @@ func (o origin) String() string {
 		return fmt.Sprintf("unset by block %d", o.block)
 	case originSession:
 		return "saved session"
+	case originEnv:
+		return "from " + o.from
 	}
 	return ""
 }
@@ -49,7 +53,7 @@ type globalsTrack struct {
 }
 
 // initialTrack is the state before any block runs (SPEC.md §2.2): frontmatter
-// defaults, then launch-time overrides.
+// defaults, then the environment, then launch-time overrides.
 func initialTrack(d *doc.Document, overrides map[string]string) globalsTrack {
 	t := globalsTrack{values: map[string]string{}, src: map[string]origin{}}
 	values, _ := d.ResolveGlobals(overrides)
@@ -57,6 +61,8 @@ func initialTrack(d *doc.Document, overrides map[string]string) globalsTrack {
 		t.values[name] = v
 		if _, ov := overrides[name]; ov {
 			t.src[name] = origin{kind: originOverride}
+		} else if seed, ok := d.EnvSeeds[name]; ok {
+			t.src[name] = origin{kind: originEnv, from: seed.Source}
 		} else {
 			t.src[name] = origin{kind: originDefault}
 		}

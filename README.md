@@ -90,21 +90,21 @@ own palette in charge.
 
 ### Settings
 
-Press **`,`** in the TUI to open the settings panel in the sidebar. Select
-**Theme** to scroll the full palette list; the whole reader repaints as you
-move the cursor. **Enter** saves the highlighted theme, **Esc** cancels and
-restores the previous one.
+Press **`,`** in the TUI to open the settings panel in the sidebar. It has three
+rows.
 
-The choice is saved to `$XDG_CONFIG_HOME/exmd/config.yaml` (or
-`~/.config/exmd/config.yaml`) as `theme: NAME`. An explicit `--theme` flag
-always overrides the saved value.
+The first row, **Environment**, opens a read-only viewer for troubleshooting
+(see [Environment viewer](#environment-viewer)).
 
 The second row, **Load .env file**, turns [`.env` loading](#environment-files)
 on or off; **Enter** flips it and saves it as `load_env_file: true|false`. The
 change applies the next time exmd starts.
 
-The third row, **Environment**, opens a read-only viewer for troubleshooting
-(see [Environment viewer](#environment-viewer)).
+The third row, **Theme**, scrolls the full palette list; the whole reader
+repaints as you move the cursor. **Enter** saves the highlighted theme, **Esc**
+cancels and restores the previous one. The choice is saved to
+`$XDG_CONFIG_HOME/exmd/config.yaml` (or `~/.config/exmd/config.yaml`) as
+`theme: NAME`. An explicit `--theme` flag always overrides the saved value.
 
 In the TUI, highlight a heading in the outline and press **`\``** to select the
 code blocks in its section; **Enter** runs the highlighted block *in place*, with
@@ -154,10 +154,12 @@ export DEBUG=1
 curl -H "Authorization: $API_KEY" "https://example.com/$REGION"
 ```
 
-- **Your environment wins.** A variable already set in your shell keeps its
-  value, so `REGION=us-east-1 exmd DOC` overrides the file.
-- **The document wins over both.** A declared global shadows a `.env` variable of
-  the same name, and a bare global masks it (SPEC.md §2.2).
+- **The file wins over your environment.** A `.env` variable replaces the same
+  name in your shell, so what the file says is what blocks see.
+- **A global starts from the first of these that has it,** lowest to highest:
+  its frontmatter default, your environment, `./.env`, each `--env-file` in the
+  order given, then `--set` (SPEC.md §2.2). Later sources replace earlier ones,
+  and blocks can change the value afterwards as usual.
 - **Syntax:** `NAME=value`, an optional `export` prefix, `#` comments, and
   single (literal) or double (`\n \t \" \\` escapes) quotes. Values are single
   line and never expanded (`$HOME` stays `$HOME`). A malformed line stops exmd
@@ -166,18 +168,23 @@ curl -H "Authorization: $API_KEY" "https://example.com/$REGION"
   `PYTHONSTARTUP`, `PYTHONHOME`, `LD_*`, `DYLD_*` and a few others change how
   programs start, so a file in the working directory cannot set them; exmd
   ignores them and says so.
-- **Opt out or point elsewhere.** `--no-env-file` skips loading;
-  `--env-file PATH` reads that file instead (it must exist). Set
-  `load_env_file: false` in `config.yaml`, or use the settings panel, to turn the
-  default off; `--env-file` still works then. The two flags cannot be combined.
-- **Only the viewer loads it.** `check`, `list`, `globals` and `print` never read
-  the file. A missing `./.env` is fine and silent.
+- **More files with `--env-file`.** `--env-file PATH` may be repeated; every
+  file must exist and they load in the order given, on top of `./.env`. Unlike
+  `./.env`, the variables of an `--env-file` are **globals of the run**, even
+  when the document does not declare them: `--set` can change them and blocks can
+  export them. Naming `./.env` itself (`--env-file .env`) loads it as the
+  `./.env` file, even when loading is turned off.
+- **Opt out.** `--no-env-file` skips `./.env` and every `--env-file`. Set
+  `load_env_file: false` in `config.yaml`, or use the settings panel, to turn
+  `./.env` off by default. The two flags cannot be combined.
+- **Only the viewer loads them.** `check`, `list`, `globals` and `print` never
+  read the files. A missing `./.env` is fine and silent.
 
 The footer reports `loaded N variable(s) from .env` when the viewer opens, and the
 settings [Environment viewer](#environment-viewer) shows each variable and its
-fate. These
-are host environment, not globals: blocks can read them, but they are never
-saved with a session, and a resumed session reads the file again as it is now.
+fate. Values
+from the environment or a file are never saved with a session: a resumed session
+reads them again as they are now. A value a block changed is saved as usual.
 A `.env` file often holds secrets, so keep it out of version control. A block
 that prints a variable still puts its value in the block's saved output.
 
@@ -186,25 +193,27 @@ that prints a variable still puts its value in the block's saved output.
 When a block can't see a variable, or sees the wrong value, press **`,`** and
 open **Environment** in the settings panel. It lists two things:
 
-- **The `.env` file.** Every variable in it, with what happened to it:
-  `loaded` (blocks see it), `shell wins` (your environment already had the
-  name), `global wins` (the document declares a global of that name), or
-  `ignored` (a name like `PATH` that a file may not set). When nothing was
-  loaded it says why: no file, turned off in settings, `--no-env-file`, or an
-  empty file.
-- **The document's globals.** Each declared global with its current value and
-  where it came from: `default`, `--set`, `block N` (exported at runtime),
-  `unset by block N`, `saved session`, or `absent`. The list updates as blocks
-  finish, even while the page is open.
+- **The `.env` file.** Every variable in it, sorted by name, with what happened
+  to it: `loaded` (blocks see it), `overrides shell` (it replaced a value from
+  your environment), `sets global` (the document declares a global of that name,
+  so the file gives it its starting value), `overridden by FILE` or
+  `--set wins` (a later source replaced it), or `ignored` (a name like `PATH`
+  that a file may not set). When nothing was loaded it says why: no file, turned
+  off in settings, `--no-env-file`, or an empty file.
+- **The document's globals.** Each global with its current value and where it
+  came from: `default`, `from shell`, `from FILE` (an `--env-file`), `--set`,
+  `block N` (exported at runtime), `unset by block N`, `saved session`, or
+  `absent`. The list updates as blocks finish, even while the page is open.
 
-`.env` values are **hidden by default** (shown as `••••••••`, whatever their
+`.env` values, and global values that came from your environment or a file, are
+**hidden by default** (shown as `••••••••`, whatever their
 length); press **`s`** to show or hide them all at once. They are hidden again
 whenever you reopen the page. The selected variable's whole value, wrapped, is
 shown at the bottom. **`j`/`k`** or the arrows move, **`c`** copies the selected
 value (the real value, even while hidden; the footer names the variable and
 never prints it), **Tab** goes back to the menu and **Esc** closes the panel.
 
-Global values are not hidden, since blocks put them in their output anyway. The
+Other global values are not hidden, since blocks put them in their output anyway. The
 page shows what exmd loaded at startup, so turning `.env` loading on or off in
 settings adds a note that it applies next launch. Exports of names the document
 does not declare are ignored by the engine (SPEC.md §4.4) and are not listed.

@@ -109,17 +109,19 @@ globals: {ENV: staging, IMAGE_TAG: latest, DEPLOY_ID, JOB_NAME}
   form: YAML parses it as a single opaque string, and supporting it would require a
   second quoting grammar.
 - Duplicate keys are a load error.
-- Runtime value resolution precedence: **frontmatter default < launch-time override**.
-  Launch-time overrides (conventionally spelled `--set KEY=VALUE` on command-line
+- Runtime value resolution precedence: **frontmatter default < host environment <
+  launch-time override**. A runner MAY add further sources between the host
+  environment and the override (the reference tool adds `.env` files, see §9);
+  each later source replaces an earlier one. Launch-time overrides (conventionally spelled `--set KEY=VALUE` on command-line
   runners) may target any declared key (defaulted or bare); overriding an undeclared
   key is a usage error (§6.1). Overrides cannot create new globals.
 
 **Masking.** Declared names are document-controlled for the entire run. The composed
 block environment (§4.2) removes host environment variables of declared names: a
-defaulted global shadows a same-named host variable; a bare global masks it entirely
-(absent until set). All undeclared host environment variables pass through untouched.
-Consequently, the only ways a global ever changes are: its frontmatter default,
-`--set`, and block exports (§4.3).
+same-named host variable reaches a block only as the global's starting value (above),
+never on its own. All undeclared host environment variables pass through untouched.
+Consequently, the only ways a global ever changes are: its frontmatter default, the
+host environment, `--set`, and block exports (§4.3).
 
 **Reading absent globals** is ordinary language behavior: bash yields `""` (or an
 error under `set -u`); Python raises `KeyError`. Documents that require a launch-time
@@ -201,7 +203,8 @@ block_env := (host_env − declared_names) ∪ current_globals
 
 `host_env` is the runner's own environment, snapshotted at startup. The subtraction
 implements masking (§2.2); the union means globals override, and declared-but-absent
-names are simply absent.
+names are simply absent. A global's starting value already includes the host
+environment's value for its name (§2.2).
 
 Blocks run with their working directory set to **docdir** — never the runner's cwd —
 so a runbook behaves identically no matter where the runner is invoked from. This does
@@ -584,9 +587,15 @@ Named here so v1 runners can reject them loudly rather than misinterpret them:
   teardown; stdin is `/dev/null`; the environment is composed per §4.2.
 - **`.env` files:** §4.2 defines `host_env` as the runner's own environment and does
   not say where that comes from, so a runner may build it from more than the process
-  environment. The reference tool merges `./.env` (the working directory, not docdir)
-  *under* the process environment: a variable the process already has keeps its value.
-  Declared globals still mask both (§2.2), and names that change how programs start
-  (`PATH`, `LD_*`, `DYLD_*`, `BASH_ENV`, `PYTHONPATH`, and similar) are ignored from
-  the file. The result is still a snapshot taken at startup, and `.env` values are
-  host environment, never globals, so they are not harvested or saved with a session.
+  environment. The reference tool reads `./.env` (the working directory, not docdir)
+  and any number of `--env-file PATH` files. Lowest to highest, a global starts from:
+  its frontmatter default, the process environment, `./.env`, each `--env-file` in
+  the order given, then `--set`. A later source replaces an earlier one, so a file
+  beats the process environment. `./.env` also adds its other variables to the host
+  environment; the variables of an `--env-file` are all declared as globals of the
+  run, so `--set` and block exports apply to them. Names that change how programs
+  start (`PATH`, `LD_*`, `DYLD_*`, `BASH_ENV`, `PYTHONPATH`, and similar) are ignored
+  from files. The result is a snapshot taken at startup. A global that still holds
+  the value its environment or file source gave it is not saved with a session, since
+  it can be a secret; a resume reads the sources again. A value a block or `--set`
+  changed is saved as usual.

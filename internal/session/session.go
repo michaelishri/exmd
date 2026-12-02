@@ -343,6 +343,27 @@ func (s *Snapshot) Validate(d *doc.Document, overrides map[string]string) error 
 	return nil
 }
 
+// DropEnvSeeds removes every global that still holds the value the
+// environment gave it, from the snapshot and its run checkpoints. Those values
+// can be secrets from a .env file, so they are never written to disk; a resume
+// reads them from the environment again.
+func (s *Snapshot) DropEnvSeeds(d *doc.Document) {
+	if len(d.EnvSeeds) == 0 {
+		return
+	}
+	drop := func(globals map[string]string) {
+		for name, value := range globals {
+			if d.EnvSeeded(name, value) {
+				delete(globals, name)
+			}
+		}
+	}
+	drop(s.Globals)
+	for i := range s.Runs {
+		drop(s.Runs[i].After.Globals)
+	}
+}
+
 // State converts the saved globals and cursor into exec state.
 func (s *Snapshot) State() exec.SessionState {
 	return exec.SessionState{

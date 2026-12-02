@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/michaelishri/exmd/internal/dotenv"
+import (
+	"github.com/michaelishri/exmd/internal/doc"
+	"github.com/michaelishri/exmd/internal/dotenv"
+)
 
 // EnvReport is what the launcher learned about the .env file at startup, for
 // the settings Environment page. It lives in memory only: .env values are
@@ -18,6 +21,13 @@ type EnvReport struct {
 	// Explicit is true when the file came from --env-file, which ignores the
 	// preference.
 	Explicit bool
+}
+
+// WithEnvLayers returns the model with the environment layers its document was
+// seeded from. They are applied again whenever the document is reloaded.
+func (m Model) WithEnvLayers(layers []doc.EnvLayer) Model {
+	m.envLayers = layers
+	return m
 }
 
 // WithEnvReport returns the model with the startup .env report the
