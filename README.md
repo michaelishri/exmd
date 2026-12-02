@@ -209,6 +209,19 @@ page shows what exmd loaded at startup, so turning `.env` loading on or off in
 settings adds a note that it applies next launch. Exports of names the document
 does not declare are ignored by the engine (SPEC.md §4.4) and are not listed.
 
+### Output that arrives all at once
+
+exmd shows output the moment a block writes it. Blocks run without a terminal, so
+many programs hold their output back and write it in one go when they finish. exmd
+cannot see output that has not been written yet.
+
+- `python3` blocks run unbuffered, so `print` streams.
+- In `bash` blocks, `echo` and `printf` stream. Other tools may not. Ask them to
+  write each line at once: `grep --line-buffered`, `sed -u`, `awk '{ print; fflush() }'`,
+  or `stdbuf -oL tool` (GNU coreutils, so Linux only).
+- A Python script started from a `bash` block still buffers. Run it with
+  `python3 -u script.py` or set `PYTHONUNBUFFERED=1` for that command.
+
 ### Sessions
 
 Once you run a block, the TUI saves one session per document as you work: when
