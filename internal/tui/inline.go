@@ -287,6 +287,9 @@ func (m *Model) applyInlineEvents(index int, evs []exec.Event) {
 	}
 	for _, ev := range evs {
 		st.applyEvent(ev)
+		if ev.Kind == exec.EventGlobals {
+			m.track.observe(index+1, ev.Globals)
+		}
 	}
 	m.rebuildInlineBox(index)
 	m.refreshInlineContent(index)
