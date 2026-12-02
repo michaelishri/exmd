@@ -241,3 +241,36 @@ func TestBlockedIsNarrow(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeReportsEveryEntryInFileOrder(t *testing.T) {
+	res := Merge([]string{"SHELL=1"}, []Entry{
+		{"B", "two"}, {"SHELL", "file"}, {"PATH", "/evil"}, {"A", ""},
+	})
+	want := []Report{
+		{"B", "two", StatusLoaded},
+		{"SHELL", "file", StatusShadowed},
+		{"PATH", "/evil", StatusBlocked},
+		{"A", "", StatusLoaded},
+	}
+	if !reflect.DeepEqual(res.Report, want) {
+		t.Errorf("Report = %v, want %v", res.Report, want)
+	}
+}
+
+func TestMergeEmptyInputsHaveEmptyReport(t *testing.T) {
+	if res := Merge([]string{"A=1"}, nil); len(res.Report) != 0 || res.Loaded != 0 {
+		t.Errorf("got %+v", res)
+	}
+}
+
+// TestMergeRepeatedNamesAreAddedOnce guards callers that build entries by
+// hand: Parse already removes repeats, but Merge must not rely on it.
+func TestMergeRepeatedNamesAreAddedOnce(t *testing.T) {
+	res := Merge(nil, []Entry{{"A", "1"}, {"A", "2"}})
+	if !reflect.DeepEqual(res.Env, []string{"A=1"}) || res.Loaded != 1 {
+		t.Errorf("Env = %v, Loaded = %d", res.Env, res.Loaded)
+	}
+	if len(res.Report) != 2 || res.Report[1].Status != StatusShadowed {
+		t.Errorf("Report = %v", res.Report)
+	}
+}

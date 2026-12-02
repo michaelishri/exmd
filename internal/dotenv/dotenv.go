@@ -212,6 +212,27 @@ var blockedNames = map[string]struct{}{
 
 var blockedPrefixes = []string{"LD_", "DYLD_", "BASH_FUNC_", "__MDEXEC_"}
 
+// Status says what happened to one .env entry when it was merged.
+type Status int
+
+const (
+	// StatusLoaded means blocks see the entry's value.
+	StatusLoaded Status = iota
+	// StatusShadowed means the process environment already had the name, so
+	// its value is used and the file's is not.
+	StatusShadowed
+	// StatusBlocked means the name is Blocked and was ignored.
+	StatusBlocked
+)
+
+// Report is one entry's fate. Value is the file's value, kept so a viewer
+// can show it on request; it is secret and must never reach logs or errors.
+type Report struct {
+	Name   string
+	Value  string
+	Status Status
+}
+
 // Result is the outcome of merging a .env file into an environment.
 type Result struct {
 	// Env is the merged environment: the process entries first, in their
@@ -221,6 +242,8 @@ type Result struct {
 	Loaded int
 	// Blocked lists the names ignored because they are Blocked, sorted.
 	Blocked []string
+	// Report has one item per entry, in file order.
+	Report []Report
 }
 
 // Merge adds entries under process: a name already present in process keeps
@@ -235,13 +258,17 @@ func Merge(process []string, entries []Entry) Result {
 	for _, e := range entries {
 		if Blocked(e.Name) {
 			res.Blocked = append(res.Blocked, e.Name)
+			res.Report = append(res.Report, Report{e.Name, e.Value, StatusBlocked})
 			continue
 		}
 		if _, set := have[e.Name]; set {
+			res.Report = append(res.Report, Report{e.Name, e.Value, StatusShadowed})
 			continue
 		}
+		have[e.Name] = struct{}{}
 		res.Env = append(res.Env, e.Name+"="+e.Value)
 		res.Loaded++
+		res.Report = append(res.Report, Report{e.Name, e.Value, StatusLoaded})
 	}
 	sort.Strings(res.Blocked)
 	return res
