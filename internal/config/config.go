@@ -23,6 +23,15 @@ type Config struct {
 	// LoadEnvFile turns loading ./.env into block environments off when
 	// false. Unset means on.
 	LoadEnvFile *bool `yaml:"load_env_file,omitempty"`
+
+	// WrapOutput wraps long output lines in a block's output instead of
+	// letting them be scrolled sideways. Unset means off.
+	WrapOutput *bool `yaml:"wrap_output,omitempty"`
+}
+
+// WrapOutputEnabled reports whether long output lines should wrap.
+func (c Config) WrapOutputEnabled() bool {
+	return c.WrapOutput != nil && *c.WrapOutput
 }
 
 // EnvFileEnabled reports whether the runner should load ./.env.

@@ -138,13 +138,13 @@ func TestThemeChangeRepaintsOutput(t *testing.T) {
 	st.done = true
 	st.write([]byte("hello\n"))
 	m.rebuildInlineBox(0)
-	before := st.rendered[0]
+	before := st.rendered[0][0]
 	th, err := theme.Resolve("catppuccin-latte", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.applyTheme(th)
-	if st.rendered[0] == before {
+	if st.rendered[0][0] == before {
 		t.Fatal("output row kept the old theme's colors")
 	}
 }

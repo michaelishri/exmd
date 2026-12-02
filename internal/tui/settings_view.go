@@ -48,7 +48,7 @@ func (m Model) settingsView(height int) string {
 		if len(rows) > 1 {
 			rows[1] = title.Render(" Settings")
 		}
-		labels := []string{"Environment", "Load .env file: " + onOff(m.settings.envFile), "Theme"}
+		labels := []string{"Environment", "Load .env file: " + onOff(m.settings.envFile), "Wrap output: " + onOff(m.wrapOutput), "Theme"}
 		for i, label := range labels {
 			if 3+i >= len(rows) {
 				break

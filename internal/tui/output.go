@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"math"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/michaelishri/exmd/internal/termsafe"
@@ -62,8 +64,10 @@ func (st *inlineState) addLine() {
 	}
 	st.pending, st.overflow = "", false
 	st.lines = append(st.lines, line)
+	st.widths = append(st.widths, lineWidth(line))
 	if over := len(st.lines) - maxBlockLines; over > 0 {
 		st.lines = st.lines[over:]
+		st.widths = st.widths[over:]
 		st.dropped += over
 		if len(st.rendered) >= over {
 			st.rendered = st.rendered[over:]
@@ -117,6 +121,12 @@ func (st *inlineState) outputURLs() []string {
 	return st.urls
 }
 
+// lineWidth is the number of terminal cells a stored line takes once its
+// tabs are expanded.
+func lineWidth(line string) int {
+	return ansi.StringWidth(expandTabs(line, math.MaxInt))
+}
+
 // fitCells lays out a line in exactly width terminal cells: tabs expand to
 // the next tab stop, the text is cut by display width (never inside a
 // character, and wide characters count as two cells), and the rest is
@@ -152,4 +162,78 @@ func expandTabs(line string, limit int) string {
 		col += n
 		line = rest
 	}
+}
+
+// scrollWindow lays out the part of a line from column off on, in exactly
+// width cells. A dim "‹" fills the first cell when the line is scrolled past
+// its start, and a dim "›" the last when more of it lies to the right. mark
+// styles those two cells; text styles the rest. Output lines hold plain text
+// only, so no escape sequence can be cut.
+func scrollWindow(line string, off, width int, text, mark lipgloss.Style) string {
+	if width <= 0 {
+		return ""
+	}
+	if strings.IndexByte(line, '\t') >= 0 {
+		line = expandTabs(line, math.MaxInt)
+	}
+	total := ansi.StringWidth(line)
+	lo, hi := off, off+width
+	left, right := "", ""
+	if off > 0 && total > off {
+		left = mark.Render("‹")
+		lo++
+	}
+	if total > off+width {
+		right = mark.Render("›")
+		hi--
+	}
+	body := cutCells(line, lo, max(lo, hi))
+	return left + text.Render(body) + right
+}
+
+// wrapCells splits a line into rows of at most width cells, cutting by
+// display width. An empty line is one empty row.
+func wrapCells(line string, width int) []string {
+	if width <= 0 {
+		return []string{""}
+	}
+	if strings.IndexByte(line, '\t') >= 0 {
+		line = expandTabs(line, math.MaxInt)
+	}
+	if line == "" {
+		return []string{""}
+	}
+	return strings.Split(ansi.Hardwrap(line, width, true), "\n")
+}
+
+// cutCells returns the part of plain text between display columns lo and hi,
+// as exactly hi-lo cells. A wide character cut by either edge becomes
+// spaces, so nothing is split and every row stays the same width.
+func cutCells(s string, lo, hi int) string {
+	var sb strings.Builder
+	col, written := 0, 0
+	var state byte
+	for s != "" && col < hi {
+		seq, w, n, next := ansi.DecodeSequence(s, state, nil)
+		state = next
+		s = s[n:]
+		start, end := col, col+w
+		col = end
+		switch {
+		case end <= lo:
+		case start < lo:
+			sb.WriteString(strings.Repeat(" ", end-lo))
+			written += end - lo
+		case end > hi:
+			sb.WriteString(strings.Repeat(" ", hi-start))
+			written += hi - start
+		default:
+			sb.WriteString(seq)
+			written += w
+		}
+	}
+	if pad := hi - lo - written; pad > 0 {
+		sb.WriteString(strings.Repeat(" ", pad))
+	}
+	return sb.String()
 }

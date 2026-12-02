@@ -19,6 +19,7 @@ const (
 const (
 	menuRowEnv = iota
 	menuRowEnvFile
+	menuRowWrap
 	menuRowTheme
 	menuRows
 )
@@ -112,7 +113,7 @@ func (m Model) settingsFooterText() string {
 		}
 		return "↑↓ move · c copy · " + toggle + " · tab back · esc close"
 	}
-	if m.settings.menuRow == menuRowEnvFile {
+	if m.settings.menuRow == menuRowEnvFile || m.settings.menuRow == menuRowWrap {
 		return "↑↓ move · enter toggle · esc close"
 	}
 	return "↑↓ move · enter open · esc close"
@@ -240,6 +241,8 @@ func (m *Model) handleSettingsKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 				m.settings.page = settingsThemePage
 			case menuRowEnvFile:
 				m.toggleEnvFile()
+			case menuRowWrap:
+				m.toggleWrapOutput()
 			case menuRowEnv:
 				m.openEnvPage()
 			}
