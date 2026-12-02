@@ -50,7 +50,7 @@ func (m Model) envRows() []envRow {
 
 	header := ".env"
 	if r.Source != "" {
-		header += "  (" + r.Source + ")"
+		header = r.Source
 	}
 	rows = append(rows, envRow{kind: envRowHeader, text: header})
 	if r.Note != "" {
