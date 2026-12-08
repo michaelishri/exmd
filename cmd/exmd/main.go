@@ -23,14 +23,14 @@ import (
 // version is the application version. Release builds stamp it with
 // -ldflags "-X main.version=..." (docs/releasing.md), so a binary always
 // reports the tag it was built from.
-var version = "2.1.0"
+var version = "2.2.0"
 
 const usage = `exmd — executable Markdown
 
 Usage:
   exmd DOC [--state FILE [--from-state TEMPLATE] [--force]] [--set K=V]...
            [--theme NAME] [--no-session] [--no-env-file]
-                                    open a document in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, , settings);
+                                    open a document in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, space ticks the current heading, , settings);
                                     --state keeps the run's variables in FILE; --no-session saves nothing
   exmd check DOC [--state FILE]  validate a document (and a state file); report every problem at once
   exmd check FILE.env            validate a state file or a template

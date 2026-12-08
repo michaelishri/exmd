@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/michaelishri/exmd/internal/doc"
+	"github.com/michaelishri/exmd/internal/progress"
 	"github.com/michaelishri/exmd/internal/render"
 	"github.com/michaelishri/exmd/internal/termsafe"
 )
@@ -20,6 +21,11 @@ type outlineEntry struct {
 	label      string
 	level      int // heading level for indentation (headings tab)
 	renderLine int // 0-based rendered line to jump to
+	// key identifies a heading across edits, so its tick follows it; it is
+	// empty on the blocks tab, which carries no ticks.
+	key string
+	// ticked shows the reader's ✓ on the headings tab.
+	ticked bool
 }
 
 // outlineModel is the right-hand sidebar: document outline (headings) or
@@ -58,14 +64,16 @@ func sidebarTitle(d *doc.Document) (string, int) {
 	return d.HeadingText(), -1
 }
 
-// rebuild recomputes entries from the current render and tab.
-func (o *outlineModel) rebuild(d *doc.Document, out *render.Output, width int) {
+// rebuild recomputes entries from the current render and tab. ticks is the
+// reader's set of ticked headings.
+func (o *outlineModel) rebuild(d *doc.Document, out *render.Output, width int, ticks progress.Set) {
 	o.width = width
 	title, skip := sidebarTitle(d)
 	o.title = termsafe.Visible(title)
 	o.entries = o.entries[:0]
 	switch o.tab {
 	case tabHeadings:
+		keys := progress.Keys(d)
 		// The first h1 is the title row, not a selectable entry.
 		for i, h := range d.Headings {
 			if i == skip {
@@ -81,11 +89,16 @@ func (o *outlineModel) rebuild(d *doc.Document, out *render.Output, width int) {
 			if strings.TrimSpace(label) == "" {
 				label = "(untitled)"
 			}
-			o.entries = append(o.entries, outlineEntry{
+			e := outlineEntry{
 				label:      label,
 				level:      h.Level,
 				renderLine: out.Headings[i].Line,
-			})
+			}
+			if i < len(keys) {
+				e.key = keys[i]
+				e.ticked = ticks.Has(keys[i])
+			}
+			o.entries = append(o.entries, e)
 		}
 	case tabBlocks:
 		for i, bm := range out.Blocks {
@@ -145,6 +158,10 @@ func (o *outlineModel) last() bool {
 // (deeper heading levels indent from there), and one blank pad row at the
 // top and bottom of the strip.
 const panePad = 1
+
+// markCols are the columns at the right edge of a row that hold the tick.
+// They are reserved whether or not a row is ticked.
+const markCols = 2
 
 // view renders the sidebar as a full-height shaded column: a blank pad row,
 // the document's title (two columns in), a blank pad row, then the packed
@@ -227,6 +244,10 @@ func (o *outlineModel) view(height int, focused bool, st styles) string {
 			break
 		}
 		e := o.entries[idx]
+		mark := "  "
+		if e.ticked {
+			mark = " ✓"
+		}
 		indent := ""
 		if o.tab == tabHeadings {
 			n := e.level - 1
@@ -241,17 +262,22 @@ func (o *outlineModel) view(height int, focused bool, st styles) string {
 		label := indent + e.label
 		// The selection is carried entirely by the row's background: the
 		// text keeps its column, so nothing shifts when the cursor moves.
-		text := ansi.Truncate(label, o.width-panePad-1, "…")
+		// The last two columns belong to the tick, so a tick never shifts
+		// a label either.
+		text := ansi.Truncate(label, o.width-panePad-markCols-1, "…")
 		if idx == o.sel {
-			setRow(row, st.selRow.Width(o.width).Render(pad+text))
-		} else {
-			// h1/h2 rows read bright; deeper heading levels stay muted.
-			rowBg := resting
-			if o.tab == tabHeadings && e.level <= 2 {
-				rowBg = bright
-			}
-			setRow(row, rowBg.Width(o.width).Render(pad+text))
+			setRow(row, st.selRow.Width(o.width-markCols).Render(pad+text)+st.tickSel.Render(mark))
+			continue
 		}
+		// h1/h2 rows read bright; deeper heading levels stay muted.
+		rowBg, tick := resting, st.tick
+		if !focused {
+			tick = st.tickMuted
+		}
+		if o.tab == tabHeadings && e.level <= 2 {
+			rowBg = bright
+		}
+		setRow(row, rowBg.Width(o.width-markCols).Render(pad+text)+tick.Render(mark))
 	}
 	return strings.Join(rows, "\n")
 }
