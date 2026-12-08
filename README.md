@@ -334,6 +334,26 @@ what to do with it before anything runs:
 **`q`** quits without touching the saved session. While the question is open
 every other key is ignored, so nothing behind it can run.
 
+#### Picking a saved session
+
+`exmd resume` lists every saved session, newest first, without opening a
+document:
+
+```sh
+exmd resume
+```
+
+Each row shows the command that reopens the session, when it was saved (with
+its age), how many blocks kept output and which block the cursor was on. A
+session whose document or state file is gone, or whose snapshot cannot be
+read, is marked with the reason and cannot be opened (an unreadable snapshot
+has no date, so none is shown).
+
+**`j`/`k`** or the arrows move, **`enter`** opens the highlighted session with
+its output restored — there is no second question — **`d`** twice deletes it
+(the first press asks, any other key withdraws it) and **`q`** quits. Without a terminal the same rows are printed as a table and
+nothing is opened.
+
 A document run against two state files keeps two sessions, and each is offered
 only with its own `--state`. A resumed session's **variables are not part of
 it**: they come from the state file as it is now, so values you edited while the

@@ -541,3 +541,27 @@ func TestAnswerComesBeforeLaunchNotices(t *testing.T) {
 		}
 	}
 }
+
+// TestWithResumedSessionRestoresWithoutAsking: `exmd resume` chose the
+// session, so the viewer comes up restored and shows no prompt.
+func TestWithResumedSessionRestoresWithoutAsking(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := acceptanceDoc(t)
+	snap := savedSessionFor(t, path)
+
+	m := New(mustLoadDoc(t, path), nil).WithResumedSession(snap)
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = mm.(Model)
+	if m.prompt.open {
+		t.Fatal("a prompt appeared for a session that was already chosen")
+	}
+	if st := m.inline[0]; st == nil || !st.done {
+		t.Fatalf("nothing was restored: %+v", m.inline[0])
+	}
+	if !strings.Contains(m.flash, "session resumed") {
+		t.Fatalf("flash = %q", m.flash)
+	}
+	if !m.sessionStarted {
+		t.Fatal("a restored session does not save from here on")
+	}
+}

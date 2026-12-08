@@ -568,3 +568,116 @@ func TestPruneOrphansKeepsUnreadableFilesWhateverTheirAge(t *testing.T) {
 		t.Fatalf("corrupt snapshot removed: %v", err)
 	}
 }
+
+// TestListNewestFirstThenUnreadable: one corrupt file never hides the rest,
+// and it is listed last with its error.
+func TestListNewestFirstThenUnreadable(t *testing.T) {
+	isolate(t)
+	older := writeDoc(t, flowSource)
+	newer := writeDoc(t, flowSource)
+	saveAt(t, older, "", time.Now().Add(-2*time.Hour))
+	saveAt(t, newer, "", time.Now())
+
+	dir, _ := Dir()
+	if err := os.WriteFile(filepath.Join(dir, "aaa-corrupt.yaml"), []byte("version: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 {
+		t.Fatalf("List returned %d entries, want 3", len(list))
+	}
+	if list[0].Snapshot == nil || list[0].Snapshot.DocPath != newer {
+		t.Fatalf("newest snapshot is not first: %+v", list[0])
+	}
+	if list[1].Snapshot == nil || list[1].Snapshot.DocPath != older {
+		t.Fatalf("older snapshot is not second: %+v", list[1])
+	}
+	last := list[2]
+	if last.Err == nil || last.Snapshot != nil || !strings.Contains(Cause(last.Err), "parse") {
+		t.Fatalf("unreadable entry = %+v, want its error and no snapshot", last)
+	}
+}
+
+func TestListWithoutADirectory(t *testing.T) {
+	isolate(t)
+	if list, err := List(); list != nil || err != nil {
+		t.Fatalf("List = %v, %v", list, err)
+	}
+}
+
+// TestListRemovesNothing: listing is read-only.
+func TestListRemovesNothing(t *testing.T) {
+	isolate(t)
+	p := writeDoc(t, flowSource)
+	file := savedFor(t, p, "")
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := List(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("List removed a snapshot: %v", err)
+	}
+}
+
+// saveAt saves an empty session for a document with a chosen saved-at time.
+func saveAt(t *testing.T, p, state string, at time.Time) {
+	t.Helper()
+	s, err := New(load(t, p), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(s); err != nil {
+		t.Fatal(err)
+	}
+	file, _ := Path(p, state)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "updated_at:") {
+			lines[i] = "updated_at: " + at.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProblemLeavesOutTheFileName(t *testing.T) {
+	isolate(t)
+	path := writeDoc(t, flowSource)
+	snapPath, _ := Path(path, "")
+	if err := os.MkdirAll(filepath.Dir(snapPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string]string{
+		"version: [":                    "yaml:",
+		"version: 1\ndoc_path: /x.md\n": "unsupported snapshot version 1",
+	} {
+		if err := os.WriteFile(snapPath, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(path, "")
+		if err == nil {
+			t.Fatalf("%q loaded", body)
+		}
+		got := Problem(err)
+		if !strings.Contains(got, want) || strings.Contains(got, snapPath) {
+			t.Errorf("Problem = %q, want %q without the path", got, want)
+		}
+		if !strings.Contains(Cause(err), snapPath) {
+			t.Errorf("Cause lost the path: %q", Cause(err))
+		}
+	}
+	if got := Problem(os.ErrPermission); got != os.ErrPermission.Error() {
+		t.Errorf("Problem of a plain error = %q", got)
+	}
+}
