@@ -297,16 +297,6 @@ func isViewerFlag(arg string) bool {
 	return false
 }
 
-// isVerb reports whether arg names a headless command or a help/version
-// request rather than a document.
-func isVerb(arg string) bool {
-	switch arg {
-	case "check", "list", "state", "print", "help", "--help", "-h", "version", "--version", "-v":
-		return true
-	}
-	return false
-}
-
 // loadDoc is the shared load step for CLI verbs: I/O errors exit 2, all
 // document diagnostics are collected and reported together.
 func loadDoc(path string) (*doc.Result, int) {
