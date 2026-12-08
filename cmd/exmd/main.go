@@ -30,7 +30,7 @@ const usage = `exmd — executable Markdown
 Usage:
   exmd DOC [--state FILE [--from-state TEMPLATE] [--force]] [--set K=V]...
            [--theme NAME] [--no-session] [--no-env-file]
-                                    open a document in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, , settings);
+                                    open a document in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, space ticks the current heading, , settings);
                                     --state keeps the run's variables in FILE; --no-session saves nothing
   exmd check DOC [--state FILE]  validate a document (and a state file); report every problem at once
   exmd check FILE.env            validate a state file or a template

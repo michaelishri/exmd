@@ -93,6 +93,23 @@ own palette in charge.
 | `rose-pine` (alias `rosepine`) | `ayu-light` |
 | `ayu-dark` | |
 
+### Ticks
+
+Press **`space`** to tick the heading the sidebar cursor is on, in green, at the
+right edge of its row. The cursor follows your position in the document, so the
+key works whether you are reading or moving in the sidebar. Press **`X`** twice
+to clear every tick in the document.
+
+Ticks are yours to set: nothing sets or clears them by itself. They belong to the
+document rather than to a run, so they survive starting fresh, deleting a saved
+session and `--no-session`, and they stay put under two different state files.
+They are kept in `$XDG_CONFIG_HOME/exmd/progress/` (or
+`~/.config/exmd/progress/`), one small file per document.
+
+A tick follows its heading when prose or other headings move around it, and is
+lost if the heading's text or level changes. Only headings can be ticked; the
+blocks tab shows what ran, not what you have done.
+
 ### Settings
 
 Press **`,`** in the TUI to open the settings panel in the sidebar. It has four

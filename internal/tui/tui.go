@@ -22,6 +22,7 @@ import (
 	"github.com/michaelishri/exmd/internal/config"
 	"github.com/michaelishri/exmd/internal/doc"
 	"github.com/michaelishri/exmd/internal/exec"
+	"github.com/michaelishri/exmd/internal/progress"
 	"github.com/michaelishri/exmd/internal/render"
 	"github.com/michaelishri/exmd/internal/session"
 	"github.com/michaelishri/exmd/internal/termsafe"
@@ -145,6 +146,12 @@ type Model struct {
 	// prompt asks whether to restore the session saved for this document
 	// and state file. It is open from the first frame until answered.
 	prompt resumePrompt
+
+	// ticks are the headings the reader has ticked off, keyed so a tick
+	// follows its heading across edits. clearArmed waits for the second X
+	// that clears them all.
+	ticks      progress.Set
+	clearArmed bool
 }
 
 // New builds the model for a loaded document; sets are the --set values given
@@ -179,6 +186,13 @@ func New(res *doc.Result, sets map[string]string) Model {
 		m.snap = s
 		m.blockKeys = append([]string(nil), s.Keys...)
 	}
+	// Ticks belong to the document, not to the run: a file that cannot be
+	// read is reported in the footer and the viewer starts with none.
+	ticks, err := progress.Load(res.Doc.Path)
+	if err != nil {
+		m.flash = "cannot read ticks: " + termsafe.Visible(err.Error())
+	}
+	m.ticks = ticks
 	return m
 }
 
@@ -457,6 +471,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	// A footer reaction lasts until the next key press. The handler that
 	// consumes this key may set a fresh one (notably `c` below).
 	m.flash = ""
+	// A pending "clear all ticks" survives only the next X.
+	if msg.String() != "X" {
+		m.clearArmed = false
+	}
 	if m.settings.open {
 		if cmd, handled := m.handleSettingsKey(msg); handled {
 			return cmd, true
@@ -538,6 +556,14 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.focus = focusContent
 		return nil, true
 
+	case "space":
+		m.toggleTick()
+		return nil, true
+
+	case "X":
+		m.clearTicks()
+		return nil, true
+
 	case "t":
 		if m.out == nil {
 			return nil, true
@@ -547,7 +573,7 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		} else {
 			m.outline.tab = tabHeadings
 		}
-		m.outline.rebuild(m.doc, m.out, m.outline.width)
+		m.outline.rebuild(m.doc, m.out, m.outline.width, m.ticks)
 		m.jumpToSelected()
 		return nil, true
 	}
@@ -765,7 +791,7 @@ func (m *Model) relayout() {
 			m.rebuildInlineBox(index)
 		}
 		m.setContent()
-		m.outline.rebuild(m.doc, m.out, sidebarW)
+		m.outline.rebuild(m.doc, m.out, sidebarW, m.ticks)
 	}
 
 	if m.blockSel >= 0 {
@@ -776,7 +802,15 @@ func (m *Model) relayout() {
 		m.jumpToSelected()
 	} else {
 		m.content.SetYOffset(0)
-		m.updateSpy()
+		if m.laidOut {
+			m.updateSpy()
+		} else {
+			// The first layout starts at the top with the cursor on the
+			// title row, so the first thing space or enter acts on is the
+			// top of the document, not whatever heading happens to be near
+			// the bottom of a short one.
+			m.outline.sel = -1
+		}
 	}
 	m.laidOut = true
 }
@@ -1102,9 +1136,9 @@ func (m Model) keyHints() string {
 		}
 		hints = append(hints, "r reload", "esc back", "q quit")
 	case m.focus == focusOutline:
-		hints = []string{"j/k navigate", "enter jump", "` blocks", "tab content", "r reload", "q quit"}
+		hints = []string{"j/k navigate", "enter jump", "space tick", "` blocks", "tab content", "r reload", "q quit"}
 	default:
-		hints = []string{"j/k scroll", "drag copy", "tab outline", "` blocks", "r reload", "q quit"}
+		hints = []string{"j/k scroll", "space tick", "drag copy", "tab outline", "` blocks", "r reload", "q quit"}
 	}
 	if m.blockSel >= 0 && m.out != nil {
 		if st := m.inline[m.blockSel]; st != nil && st.stale {

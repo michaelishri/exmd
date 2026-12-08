@@ -53,6 +53,13 @@ type styles struct {
 	markFail lipgloss.Style
 	markNote lipgloss.Style // the "· stale" note
 
+	// The outline's ✓ on the sidebar's three surfaces: the raised element
+	// shade while focused, the resting panel shade, and the selected row's
+	// primary background, where the green is brought up to 3:1.
+	tick      lipgloss.Style
+	tickMuted lipgloss.Style
+	tickSel   lipgloss.Style
+
 	// execEdge is the separator under an executable code block: muted
 	// foreground on the exec shade.
 	execEdge lipgloss.Style
@@ -143,6 +150,17 @@ func newStyles(th theme.Theme) styles {
 	s.markDone = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Success)))
 	s.markFail = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Error)))
 	s.markNote = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Warning)))
+
+	s.tick = lipgloss.NewStyle().
+		Foreground(lipgloss.Color(string(th.Success))).
+		Background(lipgloss.Color(string(th.BackgroundElement)))
+	s.tickMuted = lipgloss.NewStyle().
+		Foreground(lipgloss.Color(string(th.Success))).
+		Background(lipgloss.Color(string(th.BackgroundPanel)))
+	s.tickSel = lipgloss.NewStyle().
+		Foreground(lipgloss.Color(string(theme.AdjustForSurface(th.Success, th.Primary, edgeContrast)))).
+		Background(lipgloss.Color(string(th.Primary))).
+		Bold(true)
 
 	// The exec block's output separator uses the same chrome tone as the
 	// footer hairline.
