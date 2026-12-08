@@ -9,7 +9,6 @@ import (
 
 	"github.com/michaelishri/exmd/internal/config"
 	"github.com/michaelishri/exmd/internal/dotenv"
-	"github.com/michaelishri/exmd/internal/session"
 )
 
 const envDocSource = "# T\n\n```bash exec\necho hi\n```\n"
@@ -226,13 +225,7 @@ func TestMalformedEnvFileStopsBeforeViewer(t *testing.T) {
 	docPath, cwd := envSandbox(t)
 	writeEnvFile(t, cwd, ".env", "A=1\nBROKEN\n")
 
-	for _, args := range [][]string{{docPath}, {docPath, "--resume"}} {
-		if len(args) == 2 {
-			snap := &session.Snapshot{Version: session.FormatVersion, DocPath: docPath, BlockSel: -1}
-			if err := session.Save(snap); err != nil {
-				t.Fatal(err)
-			}
-		}
+	for _, args := range [][]string{{docPath}, {docPath, "--no-session"}} {
 		_, errOut, code := runCaptured(t, args...)
 		if code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
@@ -276,7 +269,7 @@ func TestEnvFileFlagIsGone(t *testing.T) {
 			t.Errorf("%v: exit %d, stderr %q; want a usage error", args, code, errOut)
 		}
 	}
-	if strings.Contains(usage, "--env-file") || strings.Contains(resumeUsage, "--env-file") {
+	if strings.Contains(usage, "--env-file") {
 		t.Error("the help still mentions --env-file")
 	}
 }
@@ -315,9 +308,6 @@ func TestUsageMentionsEnvFile(t *testing.T) {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage is missing %q", want)
 		}
-	}
-	if !strings.Contains(resumeUsage, "--no-env-file") {
-		t.Error("resume usage is missing --no-env-file")
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
@@ -23,7 +22,8 @@ const tuiUsage = "usage: exmd DOC [--state FILE [--from-state TEMPLATE] [--force
 // verbs never run blocks. --state, --from-state and --force choose the state
 // file; --set KEY=VALUE gives a variable a value at launch; --theme selects
 // the palette; --no-session turns session saving off; --no-env-file stops
-// ./.env from being read. Flags may come in any position.
+// ./.env from being read. Flags may come in any position. A session saved for
+// the document and state file is offered for resuming when the viewer opens.
 func cmdTUI(args []string) int {
 	args, noSession := extractBool(args, "--no-session")
 	args, envOpts := parseEnvFileFlags(args)
@@ -62,7 +62,7 @@ func cmdTUI(args []string) int {
 	if code != 0 {
 		return code
 	}
-	return launchTUI(res, sets, stateOpt, nil, !noSession, he)
+	return launchTUI(res, sets, stateOpt, !noSession, he)
 }
 
 // applyInvocationTheme resolves the theme once per invocation and points the
@@ -96,13 +96,14 @@ func loadForViewer(path string) (*doc.Result, int) {
 	return res, 0
 }
 
-// launchTUI is shared by fresh opens and resumes. A non-nil snapshot restores
-// the saved viewer state; the underlying exec.Session is always created fresh.
-// saveSessions is false for --no-session; the save_sessions preference can
-// also turn saving off. he is the environment the blocks inherit. The state
-// file is prepared here, after the terminal check, so a launch that cannot
-// start creates nothing.
-func launchTUI(res *doc.Result, sets setList, so stateOpts, snap *session.Snapshot, saveSessions bool, he hostEnv) int {
+// launchTUI opens the viewer. When a session was saved for this document and
+// state file, the viewer asks whether to resume it; a snapshot that cannot be
+// read at all is passed on as the reason it cannot be restored. The
+// underlying exec.Session is always created fresh. saveSessions is false for
+// --no-session; the save_sessions preference can also turn saving off. he is
+// the environment the blocks inherit. The state file is prepared here, after
+// the terminal check, so a launch that cannot start creates nothing.
+func launchTUI(res *doc.Result, sets setList, so stateOpts, saveSessions bool, he hostEnv) int {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		fmt.Fprintf(os.Stderr, "exmd: the TUI needs an interactive terminal; try `exmd check %s`\n", termsafe.Visible(res.Doc.Path))
 		return 2
@@ -116,22 +117,14 @@ func launchTUI(res *doc.Result, sets setList, so stateOpts, snap *session.Snapsh
 		return 2
 	}
 
-	var model tui.Model
-	if snap != nil {
-		model = tui.NewWithSnapshot(res, sets.toMap(), snap)
-	} else {
-		model = tui.New(res, sets.toMap())
-	}
+	model := tui.New(res, sets.toMap())
 	// The state file's message comes first: it is the one that says what the
 	// run is using, and the footer cuts long text at the end.
 	if rs != nil {
 		model = model.WithState(rs.path, rs.file).AddNotice(rs.notice)
 	}
-	if snap == nil && saveSessions {
-		if old, err := session.Load(res.Doc.Path, so.path); err == nil && old != nil {
-			model = model.AddNotice("a saved session exists — quit and reopen with --resume to restore it; running a block replaces it")
-		}
-	}
+	snap, reason := findSession(res.Doc.Path, so.path)
+	model = model.WithResumePrompt(snap, reason)
 	if !saveSessions {
 		model = model.WithoutSessionSaving()
 	}
@@ -139,32 +132,25 @@ func launchTUI(res *doc.Result, sets setList, so stateOpts, snap *session.Snapsh
 	if he.notice != "" {
 		model = model.AddNotice(he.notice)
 	}
-	final, err := tea.NewProgram(model).Run()
-	if err != nil {
+	if _, err := tea.NewProgram(model).Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "exmd: %v\n", err)
 		return 2
-	}
-	if m, ok := final.(tui.Model); ok && m.SessionSaved() && snap == nil {
-		fmt.Printf("Session saved — resume with: %s\n", resumeCommand(res.Doc.Path, so.path))
 	}
 	return 0
 }
 
-// resumeCommand is the command line that reopens a saved session.
-func resumeCommand(docPath, statePath string) string {
-	cmd := "exmd " + shellQuote(termsafe.Visible(docPath))
-	if statePath != "" {
-		cmd += " --state " + shellQuote(termsafe.Visible(statePath))
+// findSession looks for the session saved for this document and state file.
+// Snapshots of documents that no longer exist are tidied away first, quietly:
+// a failure there must never get in the way of opening the document. It
+// returns the snapshot to offer, or, when one exists but cannot be read,
+// the short reason it cannot be restored. With nothing saved both are empty.
+// The recovery advice in the error is left out: the viewer's prompt already
+// offers to delete the session.
+func findSession(docPath, statePath string) (*session.Snapshot, string) {
+	_, _ = session.PruneOrphans()
+	snap, err := session.Load(docPath, statePath)
+	if err != nil {
+		return nil, session.Cause(err)
 	}
-	return cmd + " --resume"
-}
-
-// shellQuote quotes a path for a shell only when it needs it.
-func shellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+=:,@%", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return snap, ""
 }

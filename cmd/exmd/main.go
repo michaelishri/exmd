@@ -28,14 +28,10 @@ var version = "1.0.0"
 const usage = `exmd — executable Markdown
 
 Usage:
-  exmd DOC [--state FILE [--from-state TEMPLATE] [--force]] [--set K=V]... [--resume]
+  exmd DOC [--state FILE [--from-state TEMPLATE] [--force]] [--set K=V]...
            [--theme NAME] [--no-session] [--no-env-file]
                                     open a document in the TUI (backtick selects blocks, enter runs, r reloads, c copies output, o shows all output, esc stops, , settings);
-                                    --state keeps the run's variables in FILE; --resume restores the last saved session; --no-session saves nothing
-  exmd --resume --list               list saved sessions
-  exmd --resume --prune              remove sessions that can no longer be resumed
-  exmd DOC [--state FILE] --resume --clear
-                                    discard a saved session
+                                    --state keeps the run's variables in FILE; --no-session saves nothing
   exmd check DOC [--state FILE]  validate a document (and a state file); report every problem at once
   exmd check FILE.env            validate a state file or a template
   exmd list DOC                  enumerate executable blocks
@@ -73,11 +69,12 @@ color and notty otherwise. Other palettes:
 Aliases: catppuccin, atom, atom-light, tokyonight, rosepine.
 
 The TUI saves one session per document and state file once you run a block.
-Pass --resume (with the same --state) to restore its block outputs and
-selected block; the variables come from the state file. Sessions can hold
-secrets from output: --no-session (or save_sessions: false in the config)
-turns saving off. Edited executable blocks start fresh and later outputs are
-marked stale. Press r in the TUI to reload an edited document.
+When a saved session exists for the document and state file you open, exmd
+asks whether to resume it: its block outputs and selected block come back,
+while the variables come from the state file. Sessions can hold secrets from
+output: --no-session (or save_sessions: false in the config) turns saving
+off. Edited executable blocks start fresh and later outputs are marked stale.
+Press r in the TUI to reload an edited document.
 
 Blocks inherit your environment plus the variables in ./.env (the directory
 you run exmd from), which beats the same name in your environment; a state
@@ -183,6 +180,19 @@ func extractHelp(args []string) (rest []string, help bool) {
 	return rest, help
 }
 
+// extractBool removes a stand-alone boolean flag from args and reports
+// whether it appeared. Flags may appear in any position.
+func extractBool(args []string, flag string) (rest []string, found bool) {
+	for _, a := range args {
+		if a == flag {
+			found = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return rest, found
+}
+
 // parseTheme extracts --theme NAME from args in any position. A repeated
 // flag wins; the empty result means "auto".
 func parseTheme(args []string) (string, []string, error) {
@@ -223,8 +233,9 @@ func resolveInvocationTheme(flagName string) (theme.Theme, error) {
 	return resolveTheme("")
 }
 
-// hasResumeFlag reports whether --resume is present anywhere in args. Flags
-// may appear before or after the document, so dispatch cannot look at args[0].
+// hasResumeFlag reports whether the removed --resume flag is present anywhere
+// in args. It is rejected as an unknown flag rather than silently ignored or
+// turned into a stray positional argument.
 func hasResumeFlag(args []string) bool {
 	for _, a := range args {
 		if a == "--resume" || a == "-resume" || strings.HasPrefix(a, "--resume=") || strings.HasPrefix(a, "-resume=") {
@@ -243,10 +254,12 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-	// --resume belongs to the viewer: `exmd check DOC --resume` stays a
-	// check (and reports the stray flag) rather than becoming a resume.
-	if !isVerb(args[0]) && hasResumeFlag(args) {
-		return cmdResume(args)
+	// --resume is gone: the viewer asks about a saved session when it opens.
+	// In every position and for every command it is now an unknown flag.
+	if hasResumeFlag(args) {
+		fmt.Fprintf(os.Stderr, "unknown flag or command %q\n\n", "--resume")
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
 	}
 	switch args[0] {
 	case "check":

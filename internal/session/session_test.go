@@ -1,11 +1,13 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/michaelishri/exmd/internal/doc"
 )
@@ -173,10 +175,6 @@ func TestTwoStateFilesKeepTwoSessions(t *testing.T) {
 			t.Fatalf("session for %q: %+v, %v", state, got, err)
 		}
 	}
-	list, err := List()
-	if err != nil || len(list) != 3 {
-		t.Fatalf("List = %d entries, %v", len(list), err)
-	}
 	if err := Delete(d.Path, a); err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +230,38 @@ func TestLoadRejectsMalformedAndOldVersions(t *testing.T) {
 	}
 }
 
+// TestUnusableSnapshotSaysHowToRecover: every error that refuses a snapshot
+// names the way out, since no command clears one any more.
+func TestUnusableSnapshotSaysHowToRecover(t *testing.T) {
+	isolate(t)
+	path := writeDoc(t, flowSource)
+	snapPath, err := Path(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(snapPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(snapPath, []byte("version: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(path, "")
+	if err == nil || !strings.Contains(err.Error(), "Delete saved session") || !strings.Contains(err.Error(), snapPath) {
+		t.Fatalf("corrupt snapshot error = %v, want the recovery hint and the file", err)
+	}
+
+	d := load(t, path)
+	s, err := New(d, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := *s
+	old.Version = 2
+	if err := old.Validate(d); err == nil || !strings.Contains(err.Error(), "Delete saved session") {
+		t.Fatalf("old snapshot error = %v, want the recovery hint", err)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	isolate(t)
 	path := writeDoc(t, flowSource)
@@ -274,7 +304,7 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-func TestDeleteAndList(t *testing.T) {
+func TestDelete(t *testing.T) {
 	isolate(t)
 	paths := []string{writeDoc(t, flowSource), writeDoc(t, flowSource)}
 	for _, p := range paths {
@@ -286,97 +316,17 @@ func TestDeleteAndList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list, err := List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 || list[0].Err != nil || list[1].Err != nil {
-		t.Fatalf("List returned %+v, want 2 readable snapshots", list)
-	}
 	if err := Delete(paths[0], ""); err != nil {
 		t.Fatal(err)
 	}
-	list, err = List()
-	if err != nil {
-		t.Fatal(err)
+	if got, _ := Load(paths[0], ""); got != nil {
+		t.Fatalf("Delete left the session: %+v", got)
 	}
-	if len(list) != 1 {
-		t.Fatalf("List after delete = %d, want 1", len(list))
+	if got, _ := Load(paths[1], ""); got == nil {
+		t.Fatal("Delete removed another document's session")
 	}
 	if err := Delete(paths[0], ""); err != nil {
 		t.Fatalf("deleting a missing snapshot: %v", err)
-	}
-}
-
-// TestListToleratesBadFiles: one corrupt or old snapshot must not hide the
-// others; it is listed last with its error and file path.
-func TestListToleratesBadFiles(t *testing.T) {
-	isolate(t)
-	good := writeDoc(t, flowSource)
-	s, err := New(load(t, good), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Save(s); err != nil {
-		t.Fatal(err)
-	}
-	dir, _ := Dir()
-	for name, body := range map[string]string{
-		"aaa-corrupt.yaml": "version: [",
-		"bbb-v1.yaml":      "version: 1\ndoc_path: /x.md\n",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	list, err := List()
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if len(list) != 3 {
-		t.Fatalf("List returned %d entries, want 3", len(list))
-	}
-	if list[0].Err != nil || list[0].Snapshot == nil {
-		t.Fatalf("readable snapshot should come first: %+v", list[0])
-	}
-	for _, e := range list[1:] {
-		if e.Err == nil || e.Snapshot != nil || !strings.HasPrefix(e.File, dir) {
-			t.Fatalf("bad file entry = %+v", e)
-		}
-	}
-}
-
-// TestPruneRemovesUnresumableSnapshots keeps snapshots of documents that
-// still exist and removes broken ones and orphans.
-func TestPruneRemovesUnresumableSnapshots(t *testing.T) {
-	isolate(t)
-	keep, gone := writeDoc(t, flowSource), writeDoc(t, flowSource)
-	for _, p := range []string{keep, gone} {
-		s, err := New(load(t, p), "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := Save(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Remove(gone); err != nil {
-		t.Fatal(err)
-	}
-	dir, _ := Dir()
-	if err := os.WriteFile(filepath.Join(dir, "corrupt.yaml"), []byte("version: ["), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	removed, err := Prune()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(removed) != 2 {
-		t.Fatalf("pruned %d, want 2", len(removed))
-	}
-	list, _ := List()
-	if len(list) != 1 || list[0].Snapshot == nil || list[0].Snapshot.DocPath != keep {
-		t.Fatalf("after prune: %+v", list)
 	}
 }
 
@@ -406,5 +356,215 @@ func TestSnapshotDirIsPrivate(t *testing.T) {
 	file, _ := Path(p, "")
 	if info, err = os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode = %v (%v), want 600", info.Mode().Perm(), err)
+	}
+}
+
+func TestCauseDropsTheRecoveryHint(t *testing.T) {
+	isolate(t)
+	path := writeDoc(t, flowSource)
+	snapPath, err := Path(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(snapPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(snapPath, []byte("version: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(path, "")
+	if err == nil {
+		t.Fatal("corrupt snapshot loaded")
+	}
+	if !strings.Contains(err.Error(), "Delete saved session") {
+		t.Fatalf("the full error lost its hint: %v", err)
+	}
+	cause := Cause(err)
+	if !strings.HasPrefix(cause, "parse "+snapPath) || strings.Contains(cause, "Delete saved session") {
+		t.Fatalf("Cause = %q, want the reason without the hint", cause)
+	}
+
+	d := load(t, path)
+	s, _ := New(d, "")
+	old := *s
+	old.Version = 2
+	if c := Cause(old.Validate(d)); !strings.HasPrefix(c, "unsupported snapshot version 2") || strings.Contains(c, "Delete") {
+		t.Fatalf("Cause of an old snapshot = %q", c)
+	}
+	if got := Cause(os.ErrPermission); got != os.ErrPermission.Error() {
+		t.Fatalf("Cause of a plain error = %q", got)
+	}
+}
+
+func savedFor(t *testing.T, p, state string) string {
+	t.Helper()
+	s, err := New(load(t, p), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(s); err != nil {
+		t.Fatal(err)
+	}
+	file, _ := Path(p, state)
+	return file
+}
+
+// clockAhead makes PruneOrphans see the time d from now.
+func clockAhead(t *testing.T, d time.Duration) {
+	t.Helper()
+	prev := now
+	now = func() time.Time { return time.Now().Add(d) }
+	t.Cleanup(func() { now = prev })
+}
+
+func TestPruneOrphansRemovesOnlyMissingDocuments(t *testing.T) {
+	isolate(t)
+	clockAhead(t, orphanGrace+time.Hour)
+	keep, gone := writeDoc(t, flowSource), writeDoc(t, flowSource)
+	keepFile := savedFor(t, keep, "")
+	goneFile := savedFor(t, gone, "")
+	goneStateFile := savedFor(t, gone, filepath.Join(t.TempDir(), "a.env"))
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	dir, _ := Dir()
+	corrupt := filepath.Join(dir, "corrupt.yaml")
+	old := filepath.Join(dir, "old.yaml")
+	other := filepath.Join(dir, "notes.txt")
+	for file, body := range map[string]string{
+		corrupt: "version: [",
+		old:     "version: 1\ndoc_path: /does/not/exist.md\n",
+		other:   "not a snapshot",
+	} {
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := PruneOrphans()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("removed %d, want 2", n)
+	}
+	for _, f := range []string{goneFile, goneStateFile} {
+		if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was kept", f)
+		}
+	}
+	for _, f := range []string{keepFile, corrupt, old, other} {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("%s was removed: %v", f, err)
+		}
+	}
+}
+
+func TestPruneOrphansKeepsWhatItCannotCheck(t *testing.T) {
+	isolate(t)
+	clockAhead(t, orphanGrace+time.Hour)
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+	// The document sits in a directory that cannot be searched, so Stat
+	// fails with a permission error, not "does not exist".
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(locked, "runbook.md")
+	if err := os.WriteFile(p, []byte(flowSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := savedFor(t, p, "")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	n, err := PruneOrphans()
+	if err != nil || n != 0 {
+		t.Fatalf("PruneOrphans = %d, %v; want nothing removed", n, err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("the snapshot was removed: %v", err)
+	}
+}
+
+func TestPruneOrphansWithoutADirectory(t *testing.T) {
+	isolate(t)
+	if n, err := PruneOrphans(); n != 0 || err != nil {
+		t.Fatalf("PruneOrphans = %d, %v", n, err)
+	}
+}
+
+// TestPruneOrphansWaitsOutTheGracePeriod: a missing document may only be on
+// an unmounted drive or another branch, so a recent snapshot of it stays.
+func TestPruneOrphansWaitsOutTheGracePeriod(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		age     time.Duration
+		removed int
+	}{
+		{"saved just now", 0, 0},
+		{"a day old", 24 * time.Hour, 0},
+		{"29 days old", 29 * 24 * time.Hour, 0},
+		{"31 days old", 31 * 24 * time.Hour, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			p := writeDoc(t, flowSource)
+			file := savedFor(t, p, "")
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			clockAhead(t, tc.age)
+			n, err := PruneOrphans()
+			if err != nil || n != tc.removed {
+				t.Fatalf("PruneOrphans = %d, %v; want %d", n, err, tc.removed)
+			}
+			_, statErr := os.Stat(file)
+			if kept := statErr == nil; kept != (tc.removed == 0) {
+				t.Fatalf("snapshot kept = %v, want %v", kept, tc.removed == 0)
+			}
+		})
+	}
+}
+
+// TestPruneOrphansKeepsOldSnapshotsOfExistingDocuments: age alone never
+// removes anything.
+func TestPruneOrphansKeepsOldSnapshotsOfExistingDocuments(t *testing.T) {
+	isolate(t)
+	p := writeDoc(t, flowSource)
+	file := savedFor(t, p, "")
+	clockAhead(t, 365*24*time.Hour)
+	if n, err := PruneOrphans(); err != nil || n != 0 {
+		t.Fatalf("PruneOrphans = %d, %v", n, err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("snapshot removed: %v", err)
+	}
+}
+
+// TestPruneOrphansKeepsUnreadableFilesWhateverTheirAge: files the viewer
+// has to explain are never tidied away.
+func TestPruneOrphansKeepsUnreadableFilesWhateverTheirAge(t *testing.T) {
+	isolate(t)
+	clockAhead(t, 365*24*time.Hour)
+	dir, _ := Dir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "corrupt.yaml")
+	if err := os.WriteFile(file, []byte("version: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := PruneOrphans(); err != nil || n != 0 {
+		t.Fatalf("PruneOrphans = %d, %v", n, err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("corrupt snapshot removed: %v", err)
 	}
 }

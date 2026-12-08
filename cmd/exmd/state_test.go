@@ -594,11 +594,11 @@ func TestCheckHasNoSideEffects(t *testing.T) {
 
 // --- sessions are per state file ---
 
-func TestResumeFindsTheSessionOfTheStateFile(t *testing.T) {
+// TestSessionsArePerStateFile: a document run against two state files keeps
+// two sessions, and each is found only together with its own state file.
+func TestSessionsArePerStateFile(t *testing.T) {
 	sb := stateSandbox(t)
 	a, b := filepath.Join(sb.dir, "a.env"), filepath.Join(sb.dir, "b.env")
-	writeFile(t, a, "ID=\n")
-	writeFile(t, b, "ID=\n")
 	res := mustLoad(t, sb.doc)
 	for _, state := range []string{a, ""} {
 		s, err := session.New(res, state)
@@ -613,80 +613,50 @@ func TestResumeFindsTheSessionOfTheStateFile(t *testing.T) {
 	// a.env and no state file have sessions; b.env has none.
 	for _, tc := range []struct {
 		state string
-		want  string // a message in stderr
+		want  bool
 	}{
-		{a, needsTerminal},
-		{"", needsTerminal},
-		{b, "no saved session"},
+		{a, true},
+		{"", true},
+		{b, false},
 	} {
-		args := []string{sb.doc, "--resume"}
-		if tc.state != "" {
-			args = append(args, "--state", tc.state)
+		got, err := session.Load(sb.doc, tc.state)
+		if err != nil {
+			t.Fatalf("state %q: %v", tc.state, err)
 		}
+		if (got != nil) != tc.want {
+			t.Errorf("state %q: session found = %v, want %v", tc.state, got != nil, tc.want)
+		}
+	}
+}
+
+// TestResumeFlagIsGone: --resume and its sub-commands are unknown flags in
+// every position and for every command, and never reach the viewer.
+func TestResumeFlagIsGone(t *testing.T) {
+	sb := stateSandbox(t)
+	for _, args := range [][]string{
+		{sb.doc, "--resume"},
+		{"--resume", sb.doc},
+		{"--resume=" + sb.doc},
+		{sb.doc, "-resume"},
+		{sb.doc, "--state", sb.template, "--resume"},
+		{"check", sb.doc, "--resume"},
+		{"--resume", "--list"},
+		{"--resume", "--prune"},
+		{sb.doc, "--resume", "--clear"},
+	} {
 		_, errOut, code := runCaptured(t, args...)
-		if code != 2 || !strings.Contains(errOut, tc.want) {
-			t.Errorf("state %q: exit %d, stderr %q; want %q", tc.state, code, errOut, tc.want)
+		if code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
+		if !strings.Contains(errOut, `unknown flag or command "--resume"`) {
+			t.Errorf("%v: stderr %q; want the unknown flag", args, errOut)
+		}
+		if strings.Contains(errOut, needsTerminal) {
+			t.Errorf("%v: reached the viewer", args)
 		}
 	}
-	// The hint names the command that would start such a session.
-	_, errOut, _ := runCaptured(t, sb.doc, "--resume", "--state", b)
-	if !strings.Contains(errOut, "--state "+b) {
-		t.Errorf("the hint should repeat --state: %q", errOut)
-	}
-}
-
-func TestResumeClearIsPerStateFile(t *testing.T) {
-	sb := stateSandbox(t)
-	a := filepath.Join(sb.dir, "a.env")
-	writeFile(t, a, "ID=\n")
-	res := mustLoad(t, sb.doc)
-	for _, state := range []string{a, ""} {
-		s, _ := session.New(res, state)
-		if err := session.Save(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, _, code := runCaptured(t, sb.doc, "--resume", "--clear", "--state", a); code != 0 {
-		t.Fatalf("clear exit %d", code)
-	}
-	if s, _ := session.Load(sb.doc, a); s != nil {
-		t.Error("the state file's session survived --clear")
-	}
-	if s, _ := session.Load(sb.doc, ""); s == nil {
-		t.Error("--clear --state removed the session that has no state file")
-	}
-}
-
-func TestResumeListShowsTheStateFile(t *testing.T) {
-	sb := stateSandbox(t)
-	a := filepath.Join(sb.dir, "a.env")
-	writeFile(t, a, "ID=\n")
-	res := mustLoad(t, sb.doc)
-	for _, state := range []string{a, ""} {
-		s, _ := session.New(res, state)
-		if err := session.Save(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out, _, code := runCaptured(t, "--resume", "--list")
-	if code != 0 || !strings.Contains(out, "STATE FILE") || !strings.Contains(out, a) {
-		t.Fatalf("exit %d\n%s", code, out)
-	}
-	if n := strings.Count(out, sb.doc); n != 2 {
-		t.Errorf("the document should be listed once per state file, got %d:\n%s", n, out)
-	}
-}
-
-func TestResumeCommandQuotesOnlyWhenNeeded(t *testing.T) {
-	for _, tc := range []struct{ doc, state, want string }{
-		{"doc.md", "", "exmd doc.md --resume"},
-		{"dir/doc.md", "runs/today.env", "exmd dir/doc.md --state runs/today.env --resume"},
-		{"my doc.md", "my runs/a.env", "exmd 'my doc.md' --state 'my runs/a.env' --resume"},
-		{"it's.md", "", `exmd 'it'\''s.md' --resume`},
-	} {
-		if got := resumeCommand(tc.doc, tc.state); got != tc.want {
-			t.Errorf("resumeCommand(%q, %q) = %q, want %q", tc.doc, tc.state, got, tc.want)
-		}
+	if strings.Contains(usage, "--resume") {
+		t.Error("the help still mentions --resume")
 	}
 }
 
@@ -700,9 +670,6 @@ func TestUsageDescribesStateFiles(t *testing.T) {
 		if strings.Contains(usage, gone) {
 			t.Errorf("usage still mentions %q", gone)
 		}
-	}
-	if !strings.Contains(resumeUsage, "--state FILE") {
-		t.Error("resume usage does not mention --state")
 	}
 }
 

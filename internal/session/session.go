@@ -16,7 +16,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"time"
 
 	"go.yaml.in/yaml/v4"
@@ -174,13 +173,47 @@ func Load(docPath, statePath string) (*Snapshot, error) {
 	return decode(data, path)
 }
 
+// UnusableError reports a snapshot that exists but cannot be restored. Reason
+// says what is wrong; Hint says how to get rid of it. Error joins the two for
+// messages shown outside the viewer; the viewer's own prompt already offers
+// the way out, so it shows only the reason (see Cause).
+type UnusableError struct {
+	Reason string
+	Hint   string
+	Err    error
+}
+
+func (e *UnusableError) Error() string { return e.Reason + "; " + e.Hint }
+
+func (e *UnusableError) Unwrap() error { return e.Err }
+
+// Cause is the short reason a snapshot error carries, without the recovery
+// hint. Any other error is reported as it is.
+func Cause(err error) string {
+	var u *UnusableError
+	if errors.As(err, &u) {
+		return u.Reason
+	}
+	return err.Error()
+}
+
+// recoveryHint tells the user how to get rid of a snapshot that cannot be
+// used: the viewer offers it when it opens the document, and the file can
+// always be removed by hand.
+func recoveryHint(path string) string {
+	return fmt.Sprintf("open the document and choose Delete saved session, or remove %s", path)
+}
+
 func decode(data []byte, path string) (*Snapshot, error) {
 	var s Snapshot
 	if err := yaml.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("parse %s: %w; clear the snapshot with `exmd DOC --resume --clear` and start a new session", path, err)
+		return nil, &UnusableError{Reason: fmt.Sprintf("parse %s: %v", path, err), Hint: recoveryHint(path), Err: err}
 	}
 	if s.Version != FormatVersion {
-		return nil, fmt.Errorf("parse %s: unsupported snapshot version %d (expected %d); clear the snapshot with `exmd DOC --resume --clear` and start a new session", path, s.Version, FormatVersion)
+		return nil, &UnusableError{
+			Reason: fmt.Sprintf("parse %s: unsupported snapshot version %d (expected %d)", path, s.Version, FormatVersion),
+			Hint:   recoveryHint(path),
+		}
 	}
 	return &s, nil
 }
@@ -234,6 +267,61 @@ func Delete(docPath, statePath string) error {
 	return err
 }
 
+// orphanGrace is how long a snapshot of a missing document is kept. A
+// document can be missing for a while without being gone: it may sit on a
+// drive or share that is not mounted, or exist only on another branch.
+const orphanGrace = 30 * 24 * time.Hour
+
+// now is the clock PruneOrphans measures the grace period with.
+var now = time.Now
+
+// PruneOrphans removes the snapshots of documents that no longer exist and
+// reports how many it removed. It is deliberately cautious: only a snapshot
+// that reads cleanly, whose document is known to be gone and that has not
+// been saved for orphanGrace is removed. Unreadable or unsupported files
+// stay, so the viewer can explain them, and so does a snapshot whose
+// document cannot be checked for any reason other than not existing (a
+// permission or I/O error). Other files in the directory are never touched.
+func PruneOrphans() (int, error) {
+	dir, err := Dir()
+	if err != nil {
+		return 0, err
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".yaml" {
+			continue
+		}
+		file := filepath.Join(dir, e.Name())
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		s, err := decode(data, file)
+		if err != nil || s.DocPath == "" {
+			continue
+		}
+		if !s.UpdatedAt.IsZero() && now().Sub(s.UpdatedAt) < orphanGrace {
+			continue
+		}
+		if _, err := os.Stat(s.DocPath); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return removed, err
+		}
+		removed++
+	}
+	return removed, nil
+}
+
 // ensureDir creates the snapshot directory private to the user. Snapshots
 // hold block output, which can include secrets, so an existing directory
 // with wider permissions is tightened too.
@@ -244,95 +332,25 @@ func ensureDir(dir string) error {
 	return os.Chmod(dir, 0o700)
 }
 
-// Entry is one snapshot file found by List. Err is set, and Snapshot nil,
-// when the file cannot be read or parsed; one bad file never hides the rest.
-type Entry struct {
-	File     string // absolute path of the snapshot file
-	Snapshot *Snapshot
-	Err      error
-}
-
-// List returns every saved snapshot file, readable ones newest first, then
-// unreadable ones by file name.
-func List() ([]Entry, error) {
-	dir, err := Dir()
-	if err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []Entry
-	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".yaml" {
-			continue
-		}
-		file := filepath.Join(dir, e.Name())
-		ent := Entry{File: file}
-		data, err := os.ReadFile(file)
-		if err == nil {
-			ent.Snapshot, err = decode(data, file)
-		}
-		ent.Err = err
-		out = append(out, ent)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i].Snapshot, out[j].Snapshot
-		switch {
-		case a == nil || b == nil:
-			if (a == nil) != (b == nil) {
-				return a != nil
-			}
-			return out[i].File < out[j].File
-		case a.UpdatedAt.Equal(b.UpdatedAt):
-			return a.DocPath < b.DocPath
-		default:
-			return a.UpdatedAt.After(b.UpdatedAt)
-		}
-	})
-	return out, nil
-}
-
-// Prune removes snapshot files that can no longer be resumed: unreadable or
-// unsupported ones, and those whose document no longer exists. It returns
-// the entries it removed.
-func Prune() ([]Entry, error) {
-	entries, err := List()
-	if err != nil {
-		return nil, err
-	}
-	var removed []Entry
-	for _, e := range entries {
-		if e.Err == nil {
-			if _, statErr := os.Stat(e.Snapshot.DocPath); statErr == nil {
-				continue
-			}
-		}
-		if err := os.Remove(e.File); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return removed, err
-		}
-		removed = append(removed, e)
-	}
-	return removed, nil
-}
-
 // Validate checks that a snapshot can be safely replayed against the current
 // document. Errors include the action the user can take to recover.
 func (s *Snapshot) Validate(d *doc.Document) error {
-	hint := "clear it with `exmd DOC --resume --clear` and start a new session"
+	hint := "open the document and choose Delete saved session to start a new one"
 	if s.Version != FormatVersion {
-		return fmt.Errorf("unsupported snapshot version %d (expected %d); %s", s.Version, FormatVersion, hint)
+		return &UnusableError{
+			Reason: fmt.Sprintf("unsupported snapshot version %d (expected %d)", s.Version, FormatVersion),
+			Hint:   hint,
+		}
 	}
 	abs, err := filepath.Abs(d.Path)
 	if err != nil {
 		return err
 	}
 	if s.DocPath != abs {
-		return fmt.Errorf("snapshot belongs to another document (%s); %s", s.DocPath, hint)
+		return &UnusableError{
+			Reason: fmt.Sprintf("snapshot belongs to another document (%s)", s.DocPath),
+			Hint:   hint,
+		}
 	}
 	// Edited executable blocks are matched by content key and rolled back
 	// by Plan instead of rejecting the whole snapshot. Block indices and
