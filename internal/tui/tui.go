@@ -9,6 +9,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -140,18 +141,15 @@ type Model struct {
 
 	// settings holds the settings panel state when it is open.
 	settings settingsModel
+
+	// prompt asks whether to restore the session saved for this document
+	// and state file. It is open from the first frame until answered.
+	prompt resumePrompt
 }
 
 // New builds the model for a loaded document; sets are the --set values given
 // at launch. They are variables of the run even without a state file.
 func New(res *doc.Result, sets map[string]string) Model {
-	return NewWithSnapshot(res, sets, nil)
-}
-
-// NewWithSnapshot builds the model, optionally restoring a saved session.
-// Execution state, per-block output, and the selected block come back; the
-// live process, host environment, and view position do not.
-func NewWithSnapshot(res *doc.Result, sets map[string]string, snap *session.Snapshot) Model {
 	m := Model{
 		doc:      res.Doc,
 		content:  viewport.New(),
@@ -181,24 +179,47 @@ func NewWithSnapshot(res *doc.Result, sets map[string]string, snap *session.Snap
 		m.snap = s
 		m.blockKeys = append([]string(nil), s.Keys...)
 	}
-	if snap == nil {
-		return m
-	}
+	return m
+}
 
-	plan, err := snap.Plan(res.Doc)
+// NewWithSnapshot builds the model with a saved session already restored.
+// Execution state, per-block output, and the selected block come back; the
+// live process, host environment, and view position do not. The launcher
+// asks first (see Model.WithResumePrompt); this is the answered form.
+func NewWithSnapshot(res *doc.Result, sets map[string]string, snap *session.Snapshot) Model {
+	m := New(res, sets)
+	if snap != nil {
+		m.resumeFrom(snap)
+	}
+	return m
+}
+
+// resumeFrom makes a saved snapshot the viewer's state: the cursor, the
+// inline boxes, the block the next engine session starts at, and the
+// snapshot that will be saved from here on.
+func (m *Model) resumeFrom(snap *session.Snapshot) {
+	plan, err := snap.Plan(m.doc)
 	if err != nil {
 		m.flash = "cannot resume: " + err.Error()
-		return m
+		return
 	}
 	m.snap = snap
 	m.blockKeys = append([]string(nil), snap.Keys...)
-	if len(m.blockKeys) != len(res.Doc.Blocks) {
-		m.blockKeys = session.BlockKeys(res.Doc)
+	if len(m.blockKeys) != len(m.doc.Blocks) {
+		m.blockKeys = session.BlockKeys(m.doc)
+	}
+	// Keep saving under this run's state file even when the snapshot was
+	// written under another spelling of the same path.
+	if m.statePath != "" {
+		if abs, err := filepath.Abs(m.statePath); err == nil {
+			m.snap.StatePath = abs
+		}
 	}
 	m.sessionStarted = true
 	interrupted := m.adoptPlan(plan)
-	m.flash = resumeSummary(len(plan.Changed), len(plan.Stale), interrupted)
-	return m
+	// Notices from the launch (the state file, .env) stay readable beside
+	// the summary.
+	m.leadNotice(resumeSummary(len(plan.Changed), len(plan.Stale), interrupted))
 }
 
 // adoptPlan makes a restore plan the viewer's state: the cursor, the inline
@@ -337,6 +358,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.MouseMsg:
+		if m.prompt.open {
+			return m, nil // the prompt owns the pointer too
+		}
 		if cmd, handled := m.handleMouse(msg); handled {
 			return m, cmd
 		}
@@ -346,6 +370,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.content.YOffset() != prev {
 			m.updateSpy()
 		}
+		return m, nil
+	}
+
+	if m.prompt.open {
 		return m, nil
 	}
 
@@ -421,6 +449,11 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 // handleKey dispatches a key to the global, outline or block handler. It
 // reports whether the key was consumed.
 func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if m.prompt.open {
+		// The prompt answers before anything else, and a notice shown
+		// under it (the state file's, say) stays readable meanwhile.
+		return m.handlePromptKey(msg)
+	}
 	// A footer reaction lasts until the next key press. The handler that
 	// consumes this key may set a fresh one (notably `c` below).
 	m.flash = ""
@@ -928,15 +961,21 @@ func (m Model) frame() string {
 	if !m.laidOut {
 		return m.paintCanvas("Loading…")
 	}
+	var body string
 	if m.width < minViewWidth || m.height < minViewHeight {
-		return m.paintCanvas(m.content.View())
+		body = m.content.View()
+	} else {
+		left := m.leftPaneView()
+		if !m.outline.visible {
+			body = left
+		} else {
+			body = lipgloss.JoinHorizontal(lipgloss.Top, left, m.rightPaneView())
+		}
 	}
-	left := m.leftPaneView()
-	if !m.outline.visible {
-		return m.paintCanvas(left)
+	if m.prompt.open {
+		body = overlayCentered(body, m.promptView(m.height), m.width)
 	}
-	return m.paintCanvas(lipgloss.JoinHorizontal(lipgloss.Top,
-		left, m.rightPaneView()))
+	return m.paintCanvas(body)
 }
 
 // paintCanvas applies the active theme's background to a finished frame.
@@ -967,9 +1006,10 @@ func (m Model) leftPaneView() string {
 	}
 
 	// While settings are open their hints live in the sidebar footer, so
-	// the left band stays empty unless there is a reaction to show.
+	// the left band stays empty unless there is a reaction to show. The
+	// resume prompt carries its own keys.
 	hints := ""
-	if !m.settings.open {
+	if !m.settings.open && !m.prompt.open {
 		hints = m.keyHints()
 	}
 	if m.flash != "" {

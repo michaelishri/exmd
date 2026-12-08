@@ -97,10 +97,10 @@ func TestCLINeutralizesDocumentControlCharacters(t *testing.T) {
 	}
 }
 
-// TestOpenAndResumeRunPreflight: the viewer and --resume refuse a document
-// whose script or interpreter is missing before anything can run, with the
-// same diagnostics as `exmd check`.
-func TestOpenAndResumeRunPreflight(t *testing.T) {
+// TestOpenRunsPreflight: the viewer refuses a document whose script or
+// interpreter is missing before anything can run, with the same diagnostics
+// as `exmd check`.
+func TestOpenRunsPreflight(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.md")
@@ -108,14 +108,12 @@ func TestOpenAndResumeRunPreflight(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{path}, {path, "--resume"}} {
-		if len(args) == 2 {
-			// A saved session must exist for --resume to reach the document.
-			snap := &session.Snapshot{Version: session.FormatVersion, DocPath: path, BlockSel: -1}
-			if err := session.Save(snap); err != nil {
-				t.Fatal(err)
-			}
-		}
+	// A saved session exists, so the viewer would go on to ask about it.
+	snap := &session.Snapshot{Version: session.FormatVersion, DocPath: path, BlockSel: -1}
+	if err := session.Save(snap); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{path}, {path, "--no-session"}} {
 		out, errOut, code := runCaptured(t, args...)
 		if code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
@@ -127,7 +125,8 @@ func TestOpenAndResumeRunPreflight(t *testing.T) {
 }
 
 // TestCLIFlagHandling pins small command-line behaviours: verbs answer
-// --help, --resume does not take over a verb, and --no-session is accepted.
+// --help, the removed --resume is an unknown flag everywhere, and
+// --no-session is accepted.
 func TestCLIFlagHandling(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for _, verb := range []string{"check", "list"} {
@@ -138,8 +137,8 @@ func TestCLIFlagHandling(t *testing.T) {
 	}
 
 	_, errOut, code := runCaptured(t, "check", demo, "--resume")
-	if code != 2 || !strings.Contains(errOut, "usage: exmd check") {
-		t.Errorf("check DOC --resume: exit %d, stderr %q; want check's usage error", code, errOut)
+	if code != 2 || !strings.Contains(errOut, `unknown flag or command "--resume"`) {
+		t.Errorf("check DOC --resume: exit %d, stderr %q; want an unknown flag", code, errOut)
 	}
 
 	for _, args := range [][]string{{demo, "--no-session"}, {"--no-session", demo, "--set", "JOB_NAME=x"}} {

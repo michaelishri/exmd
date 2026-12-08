@@ -313,37 +313,51 @@ cannot see output that has not been written yet.
 Once you run a block, the TUI saves one session per document and state file as
 you work: when a block starts, while its output streams, when it finishes, and
 when you quit. Opening a document and quitting without running anything leaves
-the saved session alone (the footer tells you when one exists). Resume it with
-the same `--state` you ran it with:
+the saved session alone.
+
+Open the document the way you did before, with the same `--state`:
 
 ```sh
-exmd DOC --state runs/today.env --resume
+exmd DOC --state runs/today.env
 ```
 
-A document run against two state files keeps two sessions. `exmd --resume --list`
-shows saved sessions and their state files; `exmd DOC [--state FILE] --resume
---clear` discards one; `exmd --resume --prune` removes sessions that can no
-longer be resumed (unreadable files, or documents that no longer exist). A
-resumed session restores each block's output and status and the highlighted
-block. The **variables are not part of it**: they come from the state file as it
-is now, so values you edited while the viewer was closed are picked up. It does
-**not** restore a live process, the host environment, or the scroll position: a
-run that was still active comes back stopped, with its partial output kept and
-ready to re-run. Without `--state`, nothing but `--set` values is remembered
-between launches.
+When a session was saved for that document **and** that state file, exmd asks
+what to do with it before anything runs:
+
+- **Resume** restores each block's output and status and the highlighted block.
+- **Start fresh** opens the document empty. The saved session is kept until you
+  run a block, which replaces it. With saving off (`--no-session`) nothing ever
+  replaces it, so the question returns on every launch until you delete it.
+- **Delete saved session** removes it now.
+
+**`j`/`k`** or the arrows move, **`enter`** chooses, **`esc`** starts fresh and
+**`q`** quits without touching the saved session. While the question is open
+every other key is ignored, so nothing behind it can run.
+
+A document run against two state files keeps two sessions, and each is offered
+only with its own `--state`. A resumed session's **variables are not part of
+it**: they come from the state file as it is now, so values you edited while the
+viewer was closed are picked up. It does **not** restore a live process, the
+host environment, or the scroll position: a run that was still active comes back
+stopped, with its partial output kept and ready to re-run. Without `--state`,
+nothing but `--set` values is remembered between launches.
 
 **Editing a document is supported.** Executable blocks are identified by
 content, not by line number. Prose changes restore everything; unchanged blocks
 keep their output; a changed or new block starts fresh; and outputs produced
 after a changed block are kept but marked **stale**. Press **`r`** in the TUI to
-reload an edited document without restarting, or relaunch with `--resume`.
+reload an edited document without restarting.
 
 Snapshots live in `$XDG_CONFIG_HOME/exmd/sessions/` (or
 `~/.config/exmd/sessions/`), readable only by you. They hold block output,
-which can contain secrets. Pass `--no-session` to work without saving, or turn
+which can contain secrets. When the viewer starts it quietly removes the
+snapshots of documents that no longer exist and that have not been saved for
+30 days (a document on an unmounted drive, or on another branch, may be back);
+it never removes one it cannot read. Pass `--no-session` to work without saving, or turn
 saving off for good with `save_sessions: false` in `config.yaml`. A snapshot in
-an older format or one that is malformed is refused, and the error says how to
-recover (`exmd --resume --prune` removes it).
+an older format, a malformed one, or one that belongs to another document cannot
+be restored: exmd says why and offers **Start fresh** or **Delete saved
+session** instead.
 
 No shell, working directory, function, or import survives a resume: every block
 starts in a fresh process with the variables from the state file.
