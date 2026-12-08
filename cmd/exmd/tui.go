@@ -104,6 +104,12 @@ func loadForViewer(path string) (*doc.Result, int) {
 // the environment the blocks inherit. The state file is prepared here, after
 // the terminal check, so a launch that cannot start creates nothing.
 func launchTUI(res *doc.Result, sets setList, so stateOpts, saveSessions bool, he hostEnv) int {
+	return launchTUIWith(res, sets, so, nil, saveSessions, he)
+}
+
+// launchTUIWith is launchTUI for a session that was already chosen, as
+// `exmd resume` does: snap is restored at once and no question is asked.
+func launchTUIWith(res *doc.Result, sets setList, so stateOpts, snap *session.Snapshot, saveSessions bool, he hostEnv) int {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		fmt.Fprintf(os.Stderr, "exmd: the TUI needs an interactive terminal; try `exmd check %s`\n", termsafe.Visible(res.Doc.Path))
 		return 2
@@ -123,8 +129,12 @@ func launchTUI(res *doc.Result, sets setList, so stateOpts, saveSessions bool, h
 	if rs != nil {
 		model = model.WithState(rs.path, rs.file).AddNotice(rs.notice)
 	}
-	snap, reason := findSession(res.Doc.Path, so.path)
-	model = model.WithResumePrompt(snap, reason)
+	if snap != nil {
+		model = model.WithResumedSession(snap)
+	} else {
+		found, reason := findSession(res.Doc.Path, so.path)
+		model = model.WithResumePrompt(found, reason)
+	}
 	if !saveSessions {
 		model = model.WithoutSessionSaving()
 	}

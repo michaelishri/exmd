@@ -39,6 +39,7 @@ Usage:
                                     show the run's variables and where each value comes from
   exmd print DOC [--width N] [--theme NAME]
                                     render the document to the terminal
+  exmd resume [--theme NAME]       list saved sessions and open the one you pick
   exmd version                   print the version
 
 State files. A state file is a .env style file that holds the variables a run
@@ -270,6 +271,8 @@ func run(args []string) int {
 		return cmdState(args[1:])
 	case "print":
 		return cmdPrint(args[1:])
+	case "resume":
+		return cmdResume(args[1:])
 	case "--help", "-h", "help":
 		fmt.Println(usage)
 		return 0

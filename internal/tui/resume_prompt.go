@@ -57,6 +57,17 @@ func (m Model) WithResumePrompt(snap *session.Snapshot, reason string) Model {
 	return m
 }
 
+// WithResumedSession returns the model with a saved session already
+// restored, without asking: `exmd resume` has already chosen it. Apply it
+// after WithState so the snapshot keeps this run's state file.
+func (m Model) WithResumedSession(snap *session.Snapshot) Model {
+	if snap == nil {
+		return m
+	}
+	m.resumeFrom(snap)
+	return m
+}
+
 // handlePromptKey answers the resume prompt. It reports that every key was
 // consumed, so the document behind it stays untouched.
 func (m *Model) handlePromptKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
