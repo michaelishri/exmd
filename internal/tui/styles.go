@@ -54,8 +54,8 @@ type styles struct {
 	markNote lipgloss.Style // the "· stale" note
 
 	// The outline's ✓ on the sidebar's three surfaces: the raised element
-	// shade while focused, the resting panel shade, and the selected row's
-	// primary background, where the green is brought up to 3:1.
+	// shade while focused, the resting panel shade, and the selected row,
+	// where it is a green cell with a dark mark (see tickColors).
 	tick      lipgloss.Style
 	tickMuted lipgloss.Style
 	tickSel   lipgloss.Style
@@ -151,15 +151,16 @@ func newStyles(th theme.Theme) styles {
 	s.markFail = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Error)))
 	s.markNote = lipgloss.NewStyle().Foreground(lipgloss.Color(string(th.Warning)))
 
+	tc := tickColors(th)
 	s.tick = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(string(th.Success))).
+		Foreground(lipgloss.Color(string(tc.element))).
 		Background(lipgloss.Color(string(th.BackgroundElement)))
 	s.tickMuted = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(string(th.Success))).
+		Foreground(lipgloss.Color(string(tc.panel))).
 		Background(lipgloss.Color(string(th.BackgroundPanel)))
 	s.tickSel = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(string(theme.AdjustForSurface(th.Success, th.Primary, edgeContrast)))).
-		Background(lipgloss.Color(string(th.Primary))).
+		Foreground(lipgloss.Color(string(tc.selFg))).
+		Background(lipgloss.Color(string(tc.selBg))).
 		Bold(true)
 
 	// The exec block's output separator uses the same chrome tone as the
