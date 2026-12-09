@@ -5,7 +5,34 @@ import (
 
 	"github.com/michaelishri/exmd/internal/progress"
 	"github.com/michaelishri/exmd/internal/termsafe"
+	"github.com/michaelishri/exmd/internal/theme"
 )
+
+// tickContrast is the contrast every tick keeps against what it sits on (3:1,
+// the level asked of non-text indicators).
+const tickContrast = 3.0
+
+// tickPalette is the colors of the outline's ✓ on its three surfaces.
+type tickPalette struct {
+	// element and panel are the green on the focused and resting sidebar.
+	element, panel theme.Color
+	// selFg and selBg draw the tick on the selected row as a green cell
+	// with a dark mark: green on the selection's own color is invisible in
+	// most themes, so the cell carries the green instead.
+	selFg, selBg theme.Color
+}
+
+// tickColors picks the tick's colors for a theme. The green is brought to
+// tickContrast against each surface it sits on, and the mark on the selected
+// row's green cell is whichever of the theme's text colors reads best on it.
+func tickColors(th theme.Theme) tickPalette {
+	return tickPalette{
+		element: theme.AdjustForSurface(th.Success, th.BackgroundElement, tickContrast),
+		panel:   theme.AdjustForSurface(th.Success, th.BackgroundPanel, tickContrast),
+		selFg:   theme.ReadableOn(th.Success, th.Background, th.Bright, th.Text),
+		selBg:   th.Success,
+	}
+}
 
 // toggleTick flips the tick on the outline entry the cursor is on. The
 // cursor follows the reader's position in the document, so the key works

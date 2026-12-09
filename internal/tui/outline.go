@@ -159,9 +159,11 @@ func (o *outlineModel) last() bool {
 // top and bottom of the strip.
 const panePad = 1
 
-// markCols are the columns at the right edge of a row that hold the tick.
-// They are reserved whether or not a row is ticked.
-const markCols = 2
+// gutterCols are the columns at the left edge of every heading row that hold
+// the tick: a blank, the ✓ or a blank, and a blank before the label. They
+// are reserved whether or not a row is ticked, so ticking moves nothing, and
+// they sit beside the label so the tick reads as part of its row.
+const gutterCols = 3
 
 // view renders the sidebar as a full-height shaded column: a blank pad row,
 // the document's title (two columns in), a blank pad row, then the packed
@@ -244,9 +246,9 @@ func (o *outlineModel) view(height int, focused bool, st styles) string {
 			break
 		}
 		e := o.entries[idx]
-		mark := "  "
+		mark := " "
 		if e.ticked {
-			mark = " ✓"
+			mark = "✓"
 		}
 		indent := ""
 		if o.tab == tabHeadings {
@@ -262,11 +264,12 @@ func (o *outlineModel) view(height int, focused bool, st styles) string {
 		label := indent + e.label
 		// The selection is carried entirely by the row's background: the
 		// text keeps its column, so nothing shifts when the cursor moves.
-		// The last two columns belong to the tick, so a tick never shifts
-		// a label either.
-		text := ansi.Truncate(label, o.width-panePad-markCols-1, "…")
+		// The tick has its own gutter before the label, so a tick never
+		// shifts a label either.
+		text := ansi.Truncate(label, o.width-gutterCols-1, "…")
 		if idx == o.sel {
-			setRow(row, st.selRow.Width(o.width-markCols).Render(pad+text)+st.tickSel.Render(mark))
+			setRow(row, st.selRow.Render(pad)+st.tickSel.Render(mark)+
+				st.selRow.Width(o.width-panePad-1).Render(" "+text))
 			continue
 		}
 		// h1/h2 rows read bright; deeper heading levels stay muted.
@@ -277,7 +280,8 @@ func (o *outlineModel) view(height int, focused bool, st styles) string {
 		if o.tab == tabHeadings && e.level <= 2 {
 			rowBg = bright
 		}
-		setRow(row, rowBg.Width(o.width-markCols).Render(pad+text)+tick.Render(mark))
+		setRow(row, rowBg.Render(pad)+tick.Render(mark)+
+			rowBg.Width(o.width-panePad-1).Render(" "+text))
 	}
 	return strings.Join(rows, "\n")
 }

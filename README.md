@@ -95,10 +95,13 @@ own palette in charge.
 
 ### Ticks
 
-Press **`space`** to tick the heading the sidebar cursor is on, in green, at the
-right edge of its row. The cursor follows your position in the document, so the
-key works whether you are reading or moving in the sidebar. Press **`X`** twice
-to clear every tick in the document.
+Press **`space`** to tick the heading the sidebar cursor is on. A green ✓ appears
+in the gutter at the left of its row, beside the heading; on the highlighted row
+it is drawn as a green cell so it stands out from the highlight. The cursor follows
+your position in the document, so the key works whether you are reading or
+moving in the sidebar. Press **`X`** twice to clear every tick in the document.
+The sidebar needs a terminal at least 90 columns wide; on a narrower one it is
+hidden, and so are the ticks.
 
 Ticks are yours to set: nothing sets or clears them by itself. They belong to the
 document rather than to a run, so they survive starting fresh, deleting a saved

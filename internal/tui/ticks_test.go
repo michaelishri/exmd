@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/michaelishri/exmd/internal/progress"
@@ -318,5 +319,118 @@ func TestViewerStartsWithTheCursorOnTheTitleRow(t *testing.T) {
 	m = pressKey(m, runeKey('G'))
 	if m.outline.sel < 0 {
 		t.Fatal("scrolling did not move the sidebar cursor")
+	}
+}
+
+// TestTickSitsNextToItsLabel: the tick is in a gutter right before the
+// heading's text, not off at the far edge of the sidebar where it is easy to
+// miss and does not read as belonging to its row.
+func TestTickSitsNextToItsLabel(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := onHeading(ticksViewer(t, ticksDoc(t)), 1)
+	m = space(onHeading(m, 0)) // tick "One"
+	m = onHeading(m, 1)
+
+	var row string
+	for _, line := range strings.Split(ansi.Strip(m.outlineView()), "\n") {
+		if strings.Contains(line, "✓") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatalf("no tick in the sidebar:\n%s", ansi.Strip(m.outlineView()))
+	}
+	runes := []rune(row)
+	tick, label := -1, -1
+	for i, r := range runes {
+		if r == '✓' && tick < 0 {
+			tick = i
+		}
+		if r == '1' && label < 0 { // "1. One"
+			label = i
+		}
+	}
+	if tick < 0 || label < 0 {
+		t.Fatalf("tick at %d, label at %d in %q", tick, label, row)
+	}
+	// In the left gutter, and no further from the text than the heading's
+	// own indent (two columns for a second-level heading) plus the gutter.
+	if tick > 2 || label <= tick || label-tick > 5 {
+		t.Fatalf("tick at column %d, label at %d: %q", tick, label, row)
+	}
+}
+
+// Every heading row reserves the gutter, so labels line up whether or not
+// they are ticked.
+func TestLabelsLineUpWithAndWithoutTicks(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := ticksViewer(t, ticksDoc(t))
+	m = space(onHeading(m, 0))
+	cols := map[string]int{}
+	for _, line := range strings.Split(ansi.Strip(m.outlineView()), "\n") {
+		for _, name := range []string{"1. One", "2. Two", "3. Three"} {
+			if i := strings.Index(line, name); i >= 0 {
+				cols[name] = len([]rune(line[:i]))
+			}
+		}
+	}
+	if len(cols) != 3 || cols["1. One"] != cols["2. Two"] || cols["2. Two"] != cols["3. Three"] {
+		t.Fatalf("labels do not line up: %v", cols)
+	}
+}
+
+// TestTickIsVisibleOnEverySurfaceInEveryTheme: a tick that cannot be seen is
+// no tick. Each of its three looks keeps 3:1 against what it sits on, in
+// every theme. Green on the selection's own color used to be ~1:1 in most
+// dark themes, which hid the tick on the row the cursor was on.
+func TestTickIsVisibleOnEverySurfaceInEveryTheme(t *testing.T) {
+	checked := 0
+	for _, name := range theme.Names() {
+		if name == "auto" || name == "notty" {
+			continue
+		}
+		th, err := theme.Resolve(name, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc := tickColors(th)
+		// The mark on the selected row's green cell is what has to be
+		// readable; the cell itself differs from the highlight by hue.
+		for what, ratio := range map[string]float64{
+			"focused sidebar": theme.Contrast(th.BackgroundElement, tc.element),
+			"resting sidebar": theme.Contrast(th.BackgroundPanel, tc.panel),
+			"selected row ✓":  theme.Contrast(tc.selBg, tc.selFg),
+		} {
+			if ratio < tickContrast {
+				t.Errorf("%s: %s contrast is %.2f, want at least %.1f", name, what, ratio, tickContrast)
+			}
+		}
+		checked++
+	}
+	if checked < 15 {
+		t.Fatalf("only %d themes checked", checked)
+	}
+}
+
+// On the selected row the tick is drawn as a green cell, so it shows where
+// the cursor is.
+func TestSelectedRowTickIsAGreenCell(t *testing.T) {
+	defer useProfile(startProfile)()
+	SetColorProfile(colorprofile.TrueColor)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := ticksViewer(t, ticksDoc(t))
+	m = space(onHeading(m, 0))
+	m = onHeading(m, 0) // cursor on the ticked row
+
+	tc := tickColors(m.theme)
+	want := trueColorSeq(tc.selBg, true)
+	found := false
+	for _, line := range strings.Split(m.outlineView(), "\n") {
+		if strings.Contains(ansi.Strip(line), "✓") && strings.Contains(line, want) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the ticked, selected row has no green cell (%s):\n%q", want, m.outlineView())
 	}
 }
