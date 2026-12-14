@@ -16,21 +16,25 @@ const tickContrast = 3.0
 type tickPalette struct {
 	// element and panel are the green on the focused and resting sidebar.
 	element, panel theme.Color
-	// selFg and selBg draw the tick on the selected row as a green cell
-	// with a dark mark: green on the selection's own color is invisible in
-	// most themes, so the cell carries the green instead.
+	// selFg and selBg draw the tick on the selected row. selBg is the
+	// selection's own color (Primary, the same background selRow paints
+	// the rest of the row), so the tick blends into the highlighted row
+	// instead of sitting on it as a separate cell. Green on Primary is
+	// near-invisible in most themes, so the mark takes whichever text
+	// color reads best on Primary instead.
 	selFg, selBg theme.Color
 }
 
 // tickColors picks the tick's colors for a theme. The green is brought to
-// tickContrast against each surface it sits on, and the mark on the selected
-// row's green cell is whichever of the theme's text colors reads best on it.
+// tickContrast against each sidebar surface it sits on. On the selected
+// row the tick shares the row's Primary background, and its mark is
+// whichever of the theme's text colors reads best on Primary.
 func tickColors(th theme.Theme) tickPalette {
 	return tickPalette{
 		element: theme.AdjustForSurface(th.Success, th.BackgroundElement, tickContrast),
 		panel:   theme.AdjustForSurface(th.Success, th.BackgroundPanel, tickContrast),
-		selFg:   theme.ReadableOn(th.Success, th.Background, th.Bright, th.Text),
-		selBg:   th.Success,
+		selFg:   theme.ReadableOn(th.Primary, th.Background, th.Bright, th.Text),
+		selBg:   th.Primary,
 	}
 }
 

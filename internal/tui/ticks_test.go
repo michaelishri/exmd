@@ -381,8 +381,9 @@ func TestLabelsLineUpWithAndWithoutTicks(t *testing.T) {
 
 // TestTickIsVisibleOnEverySurfaceInEveryTheme: a tick that cannot be seen is
 // no tick. Each of its three looks keeps 3:1 against what it sits on, in
-// every theme. Green on the selection's own color used to be ~1:1 in most
-// dark themes, which hid the tick on the row the cursor was on.
+// every theme. On the selected row the tick shares the highlight's own
+// background (Primary), so its mark is a text color chosen to read on
+// Primary — green there is ~1:1 in most themes and would hide it.
 func TestTickIsVisibleOnEverySurfaceInEveryTheme(t *testing.T) {
 	checked := 0
 	for _, name := range theme.Names() {
@@ -394,8 +395,11 @@ func TestTickIsVisibleOnEverySurfaceInEveryTheme(t *testing.T) {
 			t.Fatal(err)
 		}
 		tc := tickColors(th)
-		// The mark on the selected row's green cell is what has to be
-		// readable; the cell itself differs from the highlight by hue.
+		// The selected-row tick sits on the highlight itself: its
+		// background is Primary, and the mark must read on Primary.
+		if tc.selBg != th.Primary {
+			t.Errorf("%s: selected-row tick background is %s, want the highlight color %s", name, tc.selBg, th.Primary)
+		}
 		for what, ratio := range map[string]float64{
 			"focused sidebar": theme.Contrast(th.BackgroundElement, tc.element),
 			"resting sidebar": theme.Contrast(th.BackgroundPanel, tc.panel),
@@ -412,25 +416,52 @@ func TestTickIsVisibleOnEverySurfaceInEveryTheme(t *testing.T) {
 	}
 }
 
-// On the selected row the tick is drawn as a green cell, so it shows where
-// the cursor is.
-func TestSelectedRowTickIsAGreenCell(t *testing.T) {
+// On the selected row the tick shares the highlight's background, so it
+// blends into the row: no green cell behind the ✓, and no green block in
+// the blank gutter of an unticked highlighted row.
+func TestSelectedRowTickSharesHighlightBackground(t *testing.T) {
 	defer useProfile(startProfile)()
 	SetColorProfile(colorprofile.TrueColor)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m := ticksViewer(t, ticksDoc(t))
-	m = space(onHeading(m, 0))
-	m = onHeading(m, 0) // cursor on the ticked row
+	m := onHeading(ticksViewer(t, ticksDoc(t)), 0) // highlighted, unticked
 
-	tc := tickColors(m.theme)
-	want := trueColorSeq(tc.selBg, true)
+	greenBg := trueColorSeq(m.theme.Success, true)
+	highlightBg := trueColorSeq(m.theme.Primary, true)
+
+	// The unticked highlighted row's blank gutter blends into the row.
+	sawHighlighted := false
+	for _, line := range strings.Split(m.outlineView(), "\n") {
+		if !strings.Contains(ansi.Strip(line), "One") {
+			continue
+		}
+		sawHighlighted = true
+		if strings.Contains(line, greenBg) {
+			t.Fatalf("unticked highlighted row carries a green cell:\n%q", line)
+		}
+		if !strings.Contains(line, highlightBg) {
+			t.Fatalf("unticked highlighted row is not on the highlight (%s):\n%q", highlightBg, line)
+		}
+	}
+	if !sawHighlighted {
+		t.Fatalf("highlighted row not in the sidebar:\n%q", m.outlineView())
+	}
+
+	m = space(m) // tick "One"; the cursor stays on it
+
 	found := false
 	for _, line := range strings.Split(m.outlineView(), "\n") {
-		if strings.Contains(ansi.Strip(line), "✓") && strings.Contains(line, want) {
-			found = true
+		if !strings.Contains(ansi.Strip(line), "✓") {
+			continue
+		}
+		found = true
+		if strings.Contains(line, greenBg) {
+			t.Fatalf("ticked highlighted row carries a green cell:\n%q", line)
+		}
+		if !strings.Contains(line, highlightBg) {
+			t.Fatalf("ticked highlighted row is not on the highlight (%s):\n%q", highlightBg, line)
 		}
 	}
 	if !found {
-		t.Fatalf("the ticked, selected row has no green cell (%s):\n%q", want, m.outlineView())
+		t.Fatalf("no tick in the sidebar:\n%q", m.outlineView())
 	}
 }
