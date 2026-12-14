@@ -65,9 +65,20 @@ func (st *inlineState) addLine() {
 	st.pending, st.overflow = "", false
 	st.lines = append(st.lines, line)
 	st.widths = append(st.widths, lineWidth(line))
+	// URLs are scanned once per finished line, never over the whole
+	// output again: outputURLs merges these per-line hits.
+	st.urlsLines = append(st.urlsLines, outputURLs(line))
+	if len(st.urlsLines) != len(st.lines) {
+		// Lines arrived without per-line URLs (a restored snapshot):
+		// drop the partial index; collectURLs rebuilds it on demand.
+		st.urlsLines = nil
+	}
 	if over := len(st.lines) - maxBlockLines; over > 0 {
 		st.lines = st.lines[over:]
 		st.widths = st.widths[over:]
+		if st.urlsLines != nil {
+			st.urlsLines = st.urlsLines[over:]
+		}
 		st.dropped += over
 		if len(st.rendered) >= over {
 			st.rendered = st.rendered[over:]
@@ -112,18 +123,50 @@ func (st *inlineState) copiedText() string {
 }
 
 // outputURLs returns the URLs in the block's output, cached until the
-// output changes: the footer asks on every frame.
+// output changes: the footer asks on every frame. The cache is rebuilt by
+// merging the per-line hits recorded in addLine, so a streaming block
+// never rescans its whole output just because one more line arrived; the
+// still-pending partial line is scanned fresh (its URL may be arriving).
 func (st *inlineState) outputURLs() []string {
 	if !st.urlsValid {
-		st.urls = outputURLs(st.copiedText())
+		st.urls = st.collectURLs()
 		st.urlsValid = true
 	}
 	return st.urls
 }
 
+func (st *inlineState) collectURLs() []string {
+	if len(st.urlsLines) != len(st.lines) {
+		st.urlsLines = make([][]string, len(st.lines))
+		for i, l := range st.lines {
+			st.urlsLines[i] = outputURLs(l)
+		}
+	}
+	var urls []string
+	seen := make(map[string]bool)
+	add := func(list []string) {
+		for _, u := range list {
+			if !seen[u] {
+				seen[u] = true
+				urls = append(urls, u)
+			}
+		}
+	}
+	for _, list := range st.urlsLines {
+		add(list)
+	}
+	if st.pending != "" {
+		add(outputURLs(cleanOutputLine(st.pending)))
+	}
+	return urls
+}
+
 // lineWidth is the number of terminal cells a stored line takes once its
 // tabs are expanded.
 func lineWidth(line string) int {
+	if !strings.Contains(line, "\t") {
+		return ansi.StringWidth(line)
+	}
 	return ansi.StringWidth(expandTabs(line, math.MaxInt))
 }
 

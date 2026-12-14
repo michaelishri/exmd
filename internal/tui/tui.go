@@ -95,6 +95,27 @@ type Model struct {
 	// (index into the document's blocks); -1 when block selection is off.
 	blockSel int
 
+	// selRowsCache memoises the selected block's code rows on the selected
+	// shade (see render.SelectedRows): rendering them is a second glamour
+	// pass over the block, paid once per (document, block, width, theme)
+	// instead of on every content rebuild. A pointer so value copies of
+	// the model share it.
+	selRowsCache *selRowsCache
+
+	// paintMemo memoises the last canvas-painted frame: Bubble Tea calls
+	// View after messages that change nothing (mouse motion outside a
+	// drag, key releases), and repainting the identical body is pure
+	// waste. A pointer so value copies share it.
+	paintMemo *paintMemo
+
+	// outDoc/outWidth/outTheme identify the render in out, so relayout
+	// can skip the glamour pass when nothing it depends on changed
+	// (duplicate resize messages, profile reports that do not change
+	// the effective theme, settings open/close at the same geometry).
+	outDoc   *doc.Document
+	outWidth int
+	outTheme string
+
 	// inline keeps a persistent output box and status per executed block.
 	inline map[int]*inlineState
 
@@ -116,6 +137,10 @@ type Model struct {
 	saveEnabled    bool
 	sessionStarted bool
 	saved          bool
+	// sessWriter writes throttled snapshots off the Update goroutine;
+	// see sessionWriter. A pointer so value copies of the model share
+	// the one writer (starting it twice would split the queue).
+	sessWriter *sessionWriter
 
 	// blockKeys maps document block indices to stable content identities.
 	blockKeys []string
@@ -154,20 +179,23 @@ type Model struct {
 // at launch. They are variables of the run even without a state file.
 func New(res *doc.Result, sets map[string]string) Model {
 	m := Model{
-		doc:      res.Doc,
-		content:  viewport.New(),
-		outline:  newOutline(),
-		focus:    focusContent,
-		sets:     sets,
-		vars:     cloneStringMap(sets),
-		theme:    t,
-		styles:   newStyles(t),
-		profile:  startProfile,
-		blockSel: -1,
-		inline:   map[int]*inlineState{},
-		track:    initialTrack(sets, sets),
+		doc:          res.Doc,
+		content:      viewport.New(),
+		outline:      newOutline(),
+		focus:        focusContent,
+		sets:         sets,
+		vars:         cloneStringMap(sets),
+		theme:        t,
+		styles:       newStyles(t),
+		profile:      startProfile,
+		blockSel:     -1,
+		selRowsCache: &selRowsCache{block: -1},
+		paintMemo:    &paintMemo{},
+		inline:       map[int]*inlineState{},
+		track:        initialTrack(sets, sets),
 
 		saveEnabled: true,
+		sessWriter:  newSessionWriter(),
 	}
 	m.content.MouseWheelEnabled = true
 	if cfg, err := config.Load(); err == nil {
@@ -338,6 +366,9 @@ func (m Model) Init() tea.Cmd { return nil }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		if m.laidOut && msg.Width == m.width && msg.Height == m.height {
+			return m, nil // duplicate report: nothing to relayout
+		}
 		m.resize(msg.Width, msg.Height)
 		return m, nil
 
@@ -357,8 +388,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.ColorProfileMsg:
 		// The terminal's real capabilities, detected by Bubble Tea.
-		if msg.Profile != m.profile {
-			m.profile = msg.Profile
+		// Only a change in the effective theme (colour vs notty) needs a
+		// relayout; a profile refinement within colour changes nothing
+		// the model renders — the output layer reduces colours itself.
+		changed := effectiveThemeName(m.theme, msg.Profile) != effectiveThemeName(m.theme, m.profile)
+		m.profile = msg.Profile
+		if changed {
 			m.relayout()
 		}
 		return m, nil
@@ -410,20 +445,23 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 		if mouse.Button != tea.MouseLeft {
 			return nil, false
 		}
+		prev := m.sel
 		if p, ok := m.mousePoint(mouse); ok {
 			m.sel.anchor, m.sel.head = p, p
 			m.sel.set, m.sel.dragging = true, true
 		} else {
 			m.sel.clear()
 		}
-		m.paintSelection()
+		if m.sel != prev {
+			m.paintSelection()
+		}
 		return nil, true
 
 	case tea.MouseMotionMsg:
 		if !m.sel.dragging {
 			return nil, false
 		}
-		if p, ok := m.mousePoint(mouse); ok {
+		if p, ok := m.mousePoint(mouse); ok && p != m.sel.head {
 			m.sel.head = p
 			m.paintSelection()
 		}
@@ -780,7 +818,10 @@ func (m *Model) relayout() {
 	if !m.colorEnabled() {
 		th = theme.Notty
 	}
-	m.out = render.Render(m.doc, contentW, th)
+	if m.out == nil || m.outDoc != m.doc || m.outWidth != contentW || m.outTheme != th.Name {
+		m.out = render.Render(m.doc, contentW, th)
+		m.outDoc, m.outWidth, m.outTheme = m.doc, contentW, th.Name
+	}
 
 	if m.out != nil {
 		for index := range m.inline {
@@ -1008,13 +1049,30 @@ func (m Model) frame() string {
 	return m.paintCanvas(body)
 }
 
+// paintMemo holds the last painted frame and the body that produced it.
+type paintMemo struct {
+	body   string
+	result string
+	width  int
+	theme  string
+}
+
 // paintCanvas applies the active theme's background to a finished frame.
 // In notty mode the frame is left untouched, so it stays plain text.
+// An unchanged body (the common case after a no-op message) reuses the
+// last result instead of repainting every line.
 func (m Model) paintCanvas(view string) string {
 	if !m.colorEnabled() {
 		return view
 	}
-	return render.PaintCanvas(view, m.width, m.theme)
+	if c := m.paintMemo; c != nil && c.body == view && c.width == m.width && c.theme == m.theme.Name {
+		return c.result
+	}
+	painted := render.PaintCanvas(view, m.width, m.theme)
+	if c := m.paintMemo; c != nil {
+		*c = paintMemo{body: view, result: painted, width: m.width, theme: m.theme.Name}
+	}
+	return painted
 }
 
 // leftPaneView is the reading area plus its footer rows. Without a sidebar
@@ -1052,20 +1110,9 @@ func (m Model) leftPaneView() string {
 		text = padRow(text, width)
 	}
 
-	// The footer band sits a few shades above the sidebar's raised shade.
-	// Its foreground is chosen by measured contrast: TextMuted is too dim
-	// against the derived surface in several themes.
-	footerBg := theme.Lift(m.theme.BackgroundElement, 0.12)
-	footerStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color(string(footerForeground(m.theme, footerBg)))).
-		Background(lipgloss.Color(string(footerBg)))
+	footerStyle := m.styles.footerBar
 	blank := footerStyle.Render(strings.Repeat(" ", width))
-	rows := strings.Split(body, "\n")
-	return strings.Join(append(rows,
-		blank,
-		footerStyle.Render(text),
-		blank,
-	), "\n")
+	return body + "\n" + blank + "\n" + footerStyle.Render(text) + "\n" + blank
 }
 
 // rightPaneView is the sidebar. The file path sits left-aligned in its
@@ -1073,28 +1120,19 @@ func (m Model) leftPaneView() string {
 func (m Model) rightPaneView() string {
 	if m.settings.open {
 		hints := m.settingsFooterText()
-		band := theme.Lift(m.theme.BackgroundPanel, 0.10)
-		style := lipgloss.NewStyle().
-			Foreground(lipgloss.Color(string(footerForeground(m.theme, band)))).
-			Background(lipgloss.Color(string(band)))
+		style := m.styles.sideFooterBand
 		blank := style.Width(m.outline.width).Render("")
 		text := style.Render(padRow("  "+hints, m.outline.width))
-		return strings.Join(append(strings.Split(m.settingsView(m.paneHeight), "\n"),
-			blank, text, blank), "\n")
+		return m.settingsView(m.paneHeight) + "\n" + blank + "\n" + text + "\n" + blank
 	}
 
-	rows := strings.Split(m.outlineView(), "\n")
 	pathStyle := m.styles.rowMuted
 	if m.focus == focusOutline {
 		pathStyle = m.styles.row
 	}
 	path := "  " + ansi.Truncate(termsafe.Visible(m.doc.Path), max(1, m.outline.width-3), "…")
 	blank := pathStyle.Width(m.outline.width).Render("")
-	return strings.Join(append(rows,
-		blank,
-		pathStyle.Render(padRow(path, m.outline.width)),
-		blank,
-	), "\n")
+	return m.outlineView() + "\n" + blank + "\n" + pathStyle.Render(padRow(path, m.outline.width)) + "\n" + blank
 }
 
 // footerForeground picks the brightest/most readable theme text token for a
@@ -1241,9 +1279,14 @@ func (m *Model) setContent() {
 
 // paintSelection reinstalls the cached content with the current mouse
 // selection highlighted. A drag only changes the highlight, so it skips
-// rebuilding the document.
+// rebuilding the document. The lines go in as a slice (SetContentLines)
+// rather than a joined string the viewport would split again. The slice
+// is never mutated by the viewport: content lines contain no \r or \n
+// (rendered lines are split on \n and sanitised, output lines are cleaned
+// the same way), which is the only case in which SetContentLines edits
+// the slice it is given.
 func (m *Model) paintSelection() {
-	m.content.SetContent(strings.Join(m.contentLines(), "\n"))
+	m.content.SetContentLines(m.contentLines())
 }
 
 // updateShifts caches how many output rows each rendered line gains from
@@ -1296,9 +1339,10 @@ func (m Model) buildContentLines() []string {
 	if m.validBlock(m.blockSel) {
 		// The selected block's code rows come from their own render on the
 		// selected shade; its output box keeps the normal one.
-		if bm := m.out.Blocks[m.blockSel]; len(bm.Selected) == bm.End-bm.Line-1 {
+		bm := m.out.Blocks[m.blockSel]
+		if rows := m.selectedBlockRows(m.blockSel); len(rows) == bm.End-bm.Line-1 {
 			lines = append([]string(nil), lines...)
-			copy(lines[bm.Line+1:bm.End], bm.Selected)
+			copy(lines[bm.Line+1:bm.End], rows)
 		}
 	}
 	out := make([]string, 0, len(lines))
@@ -1315,6 +1359,42 @@ func (m Model) buildContentLines() []string {
 		out = append(out, inserts[i]...)
 	}
 	return out
+}
+
+// selRowsCache holds the memoised selected-shade rows of one block.
+type selRowsCache struct {
+	doc   *doc.Document
+	block int
+	width int
+	theme string
+	rows  []string
+}
+
+// selectedBlockRows returns the selected block's code rows on the selected
+// shade, rendering (and memoising) them on first use per document, block,
+// width and theme. Nil when colour is off or the height does not match
+// the block's normal rows, in which case no selected shade is shown —
+// the same rule the eager render in Render used.
+func (m Model) selectedBlockRows(index int) []string {
+	if !m.colorEnabled() || !m.validBlock(index) || index >= len(m.doc.Blocks) {
+		return nil
+	}
+	width := m.content.Width()
+	c := m.selRowsCache
+	if c != nil && c.doc == m.doc && c.block == index && c.width == width && c.theme == m.theme.Name {
+		if len(c.rows) == m.out.Blocks[index].End-m.out.Blocks[index].Line-1 {
+			return c.rows
+		}
+		return nil
+	}
+	rows := render.SelectedRows(m.doc, m.doc.Blocks[index], width, m.theme)
+	if c != nil {
+		*c = selRowsCache{doc: m.doc, block: index, width: width, theme: m.theme.Name, rows: rows}
+	}
+	if len(rows) == m.out.Blocks[index].End-m.out.Blocks[index].Line-1 {
+		return rows
+	}
+	return nil
 }
 
 // labelSuffix is the status shown after an executed block's label: a
@@ -1421,4 +1501,13 @@ func clamp(v, lo, hi int) int {
 // must support color and the active theme must not be notty.
 func (m Model) colorEnabled() bool {
 	return m.profile > colorprofile.ASCII && m.theme.Name != theme.Notty.Name
+}
+
+// effectiveThemeName is the name of the theme relayout renders with for a
+// given profile: notty whenever the terminal cannot show colour.
+func effectiveThemeName(th theme.Theme, profile colorprofile.Profile) string {
+	if profile <= colorprofile.ASCII {
+		return theme.Notty.Name
+	}
+	return th.Name
 }

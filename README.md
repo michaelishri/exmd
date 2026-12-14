@@ -425,3 +425,5 @@ written.
 - [`docs/cli-design-principles.md`](docs/cli-design-principles.md) —
   CLI design principles shaping the tool's UX
 - [`docs/releasing.md`](docs/releasing.md) — how to build and publish a GitHub release
+- [`docs/performance.md`](docs/performance.md) — benchmark fixtures, recorded
+  baselines, and where the remaining costs sit

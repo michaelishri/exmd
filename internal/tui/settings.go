@@ -91,10 +91,17 @@ func (m *Model) closeSettings() {
 }
 
 // applyTheme re-points every layer at th: this model's theme and styles,
-// and the rendered document, outline and inline boxes.
+// and the rendered document, outline and inline boxes. Closing the panel
+// without ever moving the theme cursor re-applies the theme it started
+// with; that needs no relayout unless the sidebar's visibility flips
+// with the panel (it forces the sidebar slot open while it is up).
 func (m *Model) applyTheme(th theme.Theme) {
+	same := m.laidOut && th.Name == m.theme.Name
 	m.theme = th
 	m.styles = newStyles(th)
+	if same && (m.settings.open || m.width >= minSidebarWidth) == m.outline.visible {
+		return
+	}
 	m.relayout()
 }
 

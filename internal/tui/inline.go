@@ -47,6 +47,7 @@ type inlineState struct {
 	pending   string   // trailing partial line, raw
 	overflow  bool     // pending reached maxLineBytes; the rest of the line is dropped
 	urls      []string // cached outputURLs of the stored output
+	urlsLines [][]string
 	urlsValid bool
 	status    int
 	result    *exec.RunResult
@@ -254,7 +255,7 @@ func (m *Model) beginInlineRun() tea.Cmd {
 	st.revealAt = time.Now().Add(clearHold)
 	st.expanded, st.xOffset = false, 0
 	st.active, st.done, st.stale = true, false, false
-	st.lines, st.widths, st.pending, st.result, st.err = nil, nil, "", nil, nil
+	st.lines, st.widths, st.urlsLines, st.pending, st.result, st.err = nil, nil, nil, "", nil, nil
 	st.status, st.box, st.urlIndex = 0, nil, 0
 	st.warnings = nil
 	st.dropped, st.overflow, st.urlsValid = 0, false, false

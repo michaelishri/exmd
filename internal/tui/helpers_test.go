@@ -57,6 +57,10 @@ func pump(t *testing.T, m Model, initial tea.Cmd) Model {
 			queue = append(queue, cmd)
 		}
 	}
+	// Throttled session saves are written in the background; flush every
+	// writer so a test asserting on a snapshot file sees settled state
+	// and no earlier model's save can land in this test's directory.
+	flushAllSessionWriters()
 	return m
 }
 

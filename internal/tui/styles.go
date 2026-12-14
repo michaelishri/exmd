@@ -60,6 +60,13 @@ type styles struct {
 	tickMuted lipgloss.Style
 	tickSel   lipgloss.Style
 
+	// footerBar is the left pane's footer band (derived surface, readable
+	// foreground), and sideFooterBand the settings sidebar's. Both depend
+	// only on the theme, so they are derived once in newStyles instead of
+	// on every frame.
+	footerBar      lipgloss.Style
+	sideFooterBand lipgloss.Style
+
 	// execEdge is the separator under an executable code block: muted
 	// foreground on the exec shade.
 	execEdge lipgloss.Style
@@ -171,5 +178,17 @@ func newStyles(th theme.Theme) styles {
 	s.execEdgeSelected = lipgloss.NewStyle().
 		Foreground(lipgloss.Color(string(theme.AdjustForSurface(th.Separator, th.ExecSelected(), edgeContrast)))).
 		Background(lipgloss.Color(string(th.ExecSelected())))
+
+	// The footer bands sit a few shades above their panels. The foreground
+	// is chosen by measured contrast: TextMuted is too dim against the
+	// derived surface in several themes.
+	footerBg := theme.Lift(th.BackgroundElement, 0.12)
+	s.footerBar = lipgloss.NewStyle().
+		Foreground(lipgloss.Color(string(footerForeground(th, footerBg)))).
+		Background(lipgloss.Color(string(footerBg)))
+	bandBg := theme.Lift(th.BackgroundPanel, 0.10)
+	s.sideFooterBand = lipgloss.NewStyle().
+		Foreground(lipgloss.Color(string(footerForeground(th, bandBg)))).
+		Background(lipgloss.Color(string(bandBg)))
 	return s
 }
