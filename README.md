@@ -116,7 +116,7 @@ blocks tab shows what ran, not what you have done.
 
 ### Settings
 
-Press **`,`** in the TUI to open the settings panel in the sidebar. It has four
+Press **`,`** in the TUI to open the settings panel in the sidebar. It has five
 rows.
 
 The first row, **Environment**, opens a read-only viewer for troubleshooting
@@ -132,7 +132,18 @@ the pane: off (the default) cuts them and lets you
 **Enter** flips it, saves it as `wrap_output: true|false`, and redraws every
 output box at once.
 
-The fourth row, **Theme**, scrolls the full palette list; the whole reader
+The fourth row, **Multiple runs**, chooses whether several blocks may run at
+the same time. Off (the default) runs one block at a time; on lets **Enter**
+start another block while one is still running — never a second copy of the
+same block. **Enter** flips it and saves it as `allow_parallel_runs: true|false`.
+The change applies at once: blocks already running keep going either way.
+Each run starts with the variables as they are when you press **Enter**, so
+blocks started together do not see each other's exports; as each one
+finishes, its exports merge back (the last to finish wins a shared name),
+and blocks started after that see them. With multiple runs on, **Esc** stops
+only the selected block.
+
+The fifth row, **Theme**, scrolls the full palette list; the whole reader
 repaints as you move the cursor. **Enter** saves the highlighted theme, **Esc**
 cancels and restores the previous one. The choice is saved to
 `$XDG_CONFIG_HOME/exmd/config.yaml` (or `~/.config/exmd/config.yaml`) as
@@ -143,7 +154,8 @@ code blocks in its section; **Enter** runs the highlighted block *in place*, wit
 its output streaming into the document beneath it. Arrows walk between blocks,
 **`c`** copies the focused block's output to the clipboard as plain text (via
 OSC 52), **Esc** stops a running block (press it again to leave block
-selection), and **`r`** reloads the document from disk. The selected block is
+selection; with [Multiple runs](#settings) on, it stops only the selected
+block), and **`r`** reloads the document from disk. The selected block is
 marked by a lighter background over its code and output (darker on light themes); with no color
 support, a plain bar at the left edge marks it instead. Each executed block
 keeps its output and a status bar at the left edge as you move through the document, and its label shows its state:

@@ -694,6 +694,7 @@ func TestThemeAndEnvToggleKeepTheWrapPreference(t *testing.T) {
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // .env off
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // theme page
 	m = pressKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	pressKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})

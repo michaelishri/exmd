@@ -21,7 +21,6 @@ import (
 
 	"github.com/michaelishri/exmd/internal/config"
 	"github.com/michaelishri/exmd/internal/doc"
-	"github.com/michaelishri/exmd/internal/exec"
 	"github.com/michaelishri/exmd/internal/progress"
 	"github.com/michaelishri/exmd/internal/render"
 	"github.com/michaelishri/exmd/internal/session"
@@ -69,11 +68,12 @@ type Model struct {
 	raw []string
 
 	// sets are the --set values given at launch.
-	sets       map[string]string
-	theme      theme.Theme
-	styles     styles               // derived from theme
-	profile    colorprofile.Profile // what the terminal can display
-	wrapOutput bool                 // wrap long output lines instead of scrolling them
+	sets              map[string]string
+	theme             theme.Theme
+	styles            styles               // derived from theme
+	profile           colorprofile.Profile // what the terminal can display
+	wrapOutput        bool                 // wrap long output lines instead of scrolling them
+	allowParallelRuns bool                 // several blocks may run at the same time
 
 	// hostEnv is the host environment blocks run with; nil means the process
 	// environment.
@@ -98,13 +98,12 @@ type Model struct {
 	// inline keeps a persistent output box and status per executed block.
 	inline map[int]*inlineState
 
-	// inlineSession carries the harvested variables between inline runs: one
-	// session for all blocks in this document.
-	inlineSession *exec.Session
+	// Each run owns an exec.Session kept on its inlineState, so several
+	// runs can be in flight at once without sharing one session.
 
 	// snap is the snapshot continuously saved for this document. When a
-	// session was resumed, restoredNext starts the lazily created
-	// inlineSession at the saved block cursor.
+	// session was resumed, restoredNext starts the first run's session
+	// at the saved block cursor.
 	snap         *session.Snapshot
 	restoredNext int
 	resuming     bool
@@ -120,9 +119,6 @@ type Model struct {
 
 	// blockKeys maps document block indices to stable content identities.
 	blockKeys []string
-	// engineBusy is true while a run goroutine owns inlineSession. State is
-	// only read from the snapshot taken before the run and after it ends.
-	engineBusy bool
 
 	// spin is the spinner frame; spinning is true while ticks are scheduled.
 	spin     int
@@ -176,6 +172,7 @@ func New(res *doc.Result, sets map[string]string) Model {
 	m.content.MouseWheelEnabled = true
 	if cfg, err := config.Load(); err == nil {
 		m.wrapOutput = cfg.WrapOutputEnabled()
+		m.allowParallelRuns = cfg.ParallelRunsEnabled()
 	}
 	// The document is laid out to the pane width; there is nothing to scroll
 	// sideways, so left/right (and h/l) must not shift it.
@@ -530,11 +527,10 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.copyBlockURL(), true
 
 	case "esc":
-		if m.inlineActive() {
+		if m.stopForEsc() {
 			// A running block owns Esc: stop it but keep the selection so
 			// its output can be inspected or rerun. Pressing Esc again
 			// then leaves block mode.
-			m.stopActiveRuns()
 			return nil, true
 		}
 		m.clearTransientState()
@@ -685,7 +681,7 @@ func (m *Model) handleBlockKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.blockSel >= 0 {
 		switch msg.String() {
 		case "enter":
-			if m.inlineActive() {
+			if !m.canRunBlock(m.blockSel) {
 				return nil, true
 			}
 			return m.beginInlineRun(), true
@@ -1123,7 +1119,10 @@ func (m Model) keyHints() string {
 	}
 	var hints []string
 	switch {
-	case m.inlineActive():
+	case m.inlineActive() && !m.allowParallelRuns:
+		// Single-run mode: the running block owns the footer. With
+		// multiple runs allowed the block hints below stay, so the
+		// reader can walk to the next block while others run.
 		hints = []string{"esc stop", "q quit"}
 	case m.blockSel >= 0:
 		hints = []string{"j/k blocks", "enter run", "c copy"}
@@ -1134,7 +1133,11 @@ func (m Model) keyHints() string {
 		if hint := m.scrollHint(); hint != "" {
 			hints = append(hints, hint)
 		}
-		hints = append(hints, "r reload", "esc back", "q quit")
+		escHint := "esc back"
+		if m.blockActive(m.blockSel) && m.allowParallelRuns {
+			escHint = "esc stop"
+		}
+		hints = append(hints, "r reload", escHint, "q quit")
 	case m.focus == focusOutline:
 		hints = []string{"j/k navigate", "enter jump", "space tick", "` blocks", "tab content", "r reload", "q quit"}
 	default:

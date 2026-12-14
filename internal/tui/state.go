@@ -32,11 +32,23 @@ func (m *Model) runVars() map[string]string {
 	return cloneStringMap(m.vars)
 }
 
-// observeVars takes the variables as they stand after a block: it updates
-// the origin tracking and writes what changed to the state file.
-func (m *Model) observeVars(block int, vars map[string]string) {
-	m.track.observe(block, vars)
-	m.vars = cloneStringMap(vars)
+// observeVarsDelta folds one run's variable snapshot into the viewer's
+// variables. The snapshot is the run's full set, but only the names it
+// changed since it launched (base) are applied: with several runs in
+// flight, replacing the whole set would lose exports another run already
+// merged back. A nil base (a snapshot fed straight to the viewer) applies
+// every name in the snapshot. Origin tracking and the state file then see
+// the merged set, exactly as a single run's harvest did before.
+func (m *Model) observeVarsDelta(block int, base, snap map[string]string) {
+	merged := cloneStringMap(m.vars)
+	for name, v := range snap {
+		if old, ok := base[name]; ok && old == v {
+			continue
+		}
+		merged[name] = v
+	}
+	m.track.observe(block, merged)
+	m.vars = merged
 	m.syncState()
 }
 

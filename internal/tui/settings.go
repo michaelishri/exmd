@@ -20,6 +20,7 @@ const (
 	menuRowEnv = iota
 	menuRowEnvFile
 	menuRowWrap
+	menuRowParallel
 	menuRowTheme
 	menuRows
 )
@@ -113,7 +114,7 @@ func (m Model) settingsFooterText() string {
 		}
 		return "↑↓ move · c copy · " + toggle + " · tab back · esc close"
 	}
-	if m.settings.menuRow == menuRowEnvFile || m.settings.menuRow == menuRowWrap {
+	if m.settings.menuRow == menuRowEnvFile || m.settings.menuRow == menuRowWrap || m.settings.menuRow == menuRowParallel {
 		return "↑↓ move · enter toggle · esc close"
 	}
 	return "↑↓ move · enter open · esc close"
@@ -176,6 +177,22 @@ func (m *Model) toggleEnvFile() {
 		return
 	}
 	m.flash = ".env loading " + onOff(next) + " — applies next time exmd starts"
+}
+
+// toggleParallelRuns flips the allow_parallel_runs preference and saves it.
+// The change applies at once: blocks already running keep going either way,
+// and turning it off only stops new blocks from starting while others run.
+func (m *Model) toggleParallelRuns() {
+	next := !m.allowParallelRuns
+	m.allowParallelRuns = next
+	// Keep every other saved preference: only this one changes.
+	cfg, _ := config.Load()
+	cfg.AllowParallelRuns = &next
+	if err := saveConfig(cfg); err != nil {
+		m.flash = "multiple runs not saved: " + err.Error()
+		return
+	}
+	m.flash = "multiple runs " + onOff(next)
 }
 
 // previewTheme moves the cursor and immediately repaints the whole app with
@@ -241,6 +258,8 @@ func (m *Model) handleSettingsKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 				m.toggleEnvFile()
 			case menuRowWrap:
 				m.toggleWrapOutput()
+			case menuRowParallel:
+				m.toggleParallelRuns()
 			case menuRowEnv:
 				m.openEnvPage()
 			}
