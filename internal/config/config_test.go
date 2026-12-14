@@ -160,6 +160,58 @@ func TestWrapOutputDefaultsOffAndRoundTrips(t *testing.T) {
 	}
 }
 
+// TestParallelRunsDefaultsOffAndRoundTrips: running several blocks at
+// once is off unless saved on, and saving it leaves the other
+// preferences alone.
+func TestParallelRunsDefaultsOffAndRoundTrips(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if (Config{}).ParallelRunsEnabled() {
+		t.Fatal("parallel runs must default to off")
+	}
+	for yaml, want := range map[string]bool{
+		"":                             false,
+		"theme: dark\n":                false,
+		"allow_parallel_runs: true\n":  true,
+		"allow_parallel_runs: false\n": false,
+		"wrap_output: true\n":          false,
+	} {
+		dir := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", dir)
+		path := filepath.Join(dir, "exmd", "config.yaml")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.ParallelRunsEnabled(); got != want {
+			t.Errorf("%q: ParallelRunsEnabled = %v, want %v", yaml, got, want)
+		}
+	}
+
+	on, off := true, false
+	if err := Save(Config{Theme: "nord", WrapOutput: &on, AllowParallelRuns: &on}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.ParallelRunsEnabled() || c.Theme != "nord" || !c.WrapOutputEnabled() || !c.EnvFileEnabled() {
+		t.Errorf("round trip lost a value: %+v", c)
+	}
+	if err := Save(Config{AllowParallelRuns: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := Load(); c.ParallelRunsEnabled() || c.AllowParallelRuns == nil {
+		t.Errorf("an explicit false must stay false: %+v", c)
+	}
+}
+
 // TestSaveIsAtomic: saving replaces the file in one step and leaves no
 // temporary files behind.
 func TestSaveIsAtomic(t *testing.T) {

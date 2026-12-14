@@ -27,11 +27,21 @@ type Config struct {
 	// WrapOutput wraps long output lines in a block's output instead of
 	// letting them be scrolled sideways. Unset means off.
 	WrapOutput *bool `yaml:"wrap_output,omitempty"`
+
+	// AllowParallelRuns lets several executable blocks run at the same
+	// time in the viewer. Unset means off: one block at a time.
+	AllowParallelRuns *bool `yaml:"allow_parallel_runs,omitempty"`
 }
 
 // WrapOutputEnabled reports whether long output lines should wrap.
 func (c Config) WrapOutputEnabled() bool {
 	return c.WrapOutput != nil && *c.WrapOutput
+}
+
+// ParallelRunsEnabled reports whether the viewer may run several blocks
+// at the same time.
+func (c Config) ParallelRunsEnabled() bool {
+	return c.AllowParallelRuns != nil && *c.AllowParallelRuns
 }
 
 // EnvFileEnabled reports whether the runner should load ./.env.

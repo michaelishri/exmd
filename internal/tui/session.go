@@ -56,13 +56,15 @@ func (m *Model) invalidateRunsFor(index int) {
 	}
 }
 
-// recordRun appends the state observed after a completed run.
+// recordRun appends the state observed after a completed run. Each run
+// has its own session, so the cursor after this block is simply the next
+// block in the document; restore re-derives the cursor from the runs.
 func (m *Model) recordRun(index int) {
-	if m.snap == nil || m.inlineSession == nil ||
+	if m.snap == nil ||
 		index < 0 || index >= len(m.blockKeys) {
 		return
 	}
-	m.snap.RecordRun(m.blockKeys[index], m.inlineSession.Next())
+	m.snap.RecordRun(m.blockKeys[index], index+1)
 }
 
 // saveSessionThrottled coalesces frequent changes into at most one write per
@@ -94,12 +96,8 @@ func (m *Model) captureSnapshot() {
 		s.BlockSelKey = ""
 	}
 
-	// While a run is in flight the engine goroutine owns the session; only
-	// touch it once the run has ended (the pre-run save already recorded the
-	// cursor for an interrupted snapshot).
-	if m.inlineSession != nil && !m.engineBusy {
-		s.Next = m.inlineSession.Next()
-	}
+	// s.Next is left alone here: recordRun moves it as runs finish, and
+	// engine sessions are owned by their run goroutines, never read here.
 
 	var blocks []session.BlockSnapshot
 	for index, st := range m.inline {

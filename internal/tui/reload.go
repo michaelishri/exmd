@@ -13,7 +13,7 @@ import (
 // on changed state are marked stale.
 func (m *Model) reloadDocument() {
 	if m.inlineActive() {
-		m.flash = "stop the running block first (esc), then reload"
+		m.flash = "stop the running blocks first (esc), then reload"
 		return
 	}
 	res, err := doc.Load(m.doc.Path)
@@ -58,10 +58,8 @@ func (m *Model) reloadDocument() {
 		return
 	}
 
-	if m.inlineSession != nil {
-		m.inlineSession.Close()
-		m.inlineSession = nil
-	}
+	// No run is in flight here (see the guard above), and finished runs
+	// have already closed their own sessions.
 	m.doc = res.Doc
 	m.blockKeys = session.BlockKeys(res.Doc)
 	// Rebuild inline state from the plan: blocks whose identity changed have

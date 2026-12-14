@@ -110,8 +110,8 @@ func TestQuitWhileRunOutlivesGrace(t *testing.T) {
 	if st.active || st.err == nil || !strings.Contains(st.err.Error(), "interrupted") {
 		t.Fatalf("run not marked interrupted: active=%v err=%v", st.active, st.err)
 	}
-	if m.inlineSession != nil {
-		t.Fatal("session still attached after shutdown")
+	if st.session == nil {
+		t.Fatal("session detached while the engine goroutine still owns it")
 	}
 	select {
 	case <-st.finished:

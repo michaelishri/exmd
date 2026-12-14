@@ -119,6 +119,7 @@ func TestThemePreviewIsLocalToTheViewer(t *testing.T) {
 	b = pressKey(b, tea.KeyPressMsg{Code: tea.KeyDown})
 	b = pressKey(b, tea.KeyPressMsg{Code: tea.KeyDown})
 	b = pressKey(b, tea.KeyPressMsg{Code: tea.KeyDown})
+	b = pressKey(b, tea.KeyPressMsg{Code: tea.KeyDown})
 	b = pressKey(b, tea.KeyPressMsg{Code: tea.KeyEnter})
 	b = pressKey(b, tea.KeyPressMsg{Code: tea.KeyDown})
 	if b.theme.Name == theme.Dark.Name {

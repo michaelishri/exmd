@@ -80,6 +80,13 @@ type inlineState struct {
 	ch       chan exec.Event
 	finished chan struct{} // closed when the engine run returns
 	cancel   context.CancelFunc
+
+	// session is this run's own engine session, kept only while the run
+	// is in flight so no two runs ever share one. baseVars snapshots the
+	// variables the run launched with, so its harvest can be merged back
+	// as a delta instead of replacing variables other runs changed.
+	session  *exec.Session
+	baseVars map[string]string
 }
 
 // shutdownGrace bounds how long shutdown waits for a cancelled run. The
@@ -88,9 +95,10 @@ type inlineState struct {
 var shutdownGrace = 5 * time.Second
 
 // shutdownInline cancels in-flight runs and waits for them to finish before
-// closing the session: a Session is not safe for concurrent use. Any run still
-// active is finalized here, so its partial output and interrupted status are
-// in the snapshot written on quit.
+// closing each run's own session: a Session is not safe for concurrent use,
+// and a run's goroutine still owns its session until it returns. Any run
+// still active is finalized here, so its partial output and interrupted
+// status are in the snapshot written on quit.
 func (m *Model) shutdownInline() {
 	var active []int
 	for index, st := range m.inline {
@@ -104,7 +112,6 @@ func (m *Model) shutdownInline() {
 			active = append(active, index)
 		}
 	}
-	stillRunning := false
 	for _, index := range active {
 		st := m.inline[index]
 		finished := waitInline(st, shutdownGrace)
@@ -112,21 +119,20 @@ func (m *Model) shutdownInline() {
 			continue // finalized through the normal event pipeline
 		}
 		if finished && st.result != nil {
-			m.finalizeInline(index, st.result)
+			m.finalizeInline(index, st.result) // closes the run's session
 			continue
 		}
-		// An unfinished run still owns st.result and the session; leave
+		if finished && st.session != nil {
+			// The engine has returned, so its session is safe to close
+			// even though no result was recorded.
+			st.session.Close()
+			st.session = nil
+		}
+		// An unfinished run still owns st.result and its session; leave
 		// both alone rather than race the engine goroutine.
-		stillRunning = stillRunning || !finished
 		st.active = false
 		st.done = true
 		st.err = errors.New("run interrupted on exit")
-	}
-	if m.inlineSession != nil {
-		if !stillRunning {
-			m.inlineSession.Close()
-		}
-		m.inlineSession = nil
 	}
 }
 
@@ -171,6 +177,59 @@ func (m *Model) stopActiveRuns() {
 	}
 }
 
+// blockActive reports whether one block is currently executing inline.
+func (m *Model) blockActive(index int) bool {
+	st := m.inline[index]
+	return st != nil && st.active
+}
+
+// canRunBlock reports whether a new run may start for index: never a
+// second copy of a block already running, and — unless multiple runs are
+// allowed — never while any other block is running either.
+func (m *Model) canRunBlock(index int) bool {
+	if index < 0 || m.doc == nil || index >= len(m.doc.Blocks) {
+		return false
+	}
+	if m.blockActive(index) {
+		return false
+	}
+	if !m.allowParallelRuns && m.inlineActive() {
+		return false
+	}
+	return true
+}
+
+// stopSelectedRun cancels the selected block's run only, when it is the
+// one running. It reports whether anything was cancelled. Other runs in
+// flight keep going.
+func (m *Model) stopSelectedRun() bool {
+	if m.blockSel < 0 {
+		return false
+	}
+	st := m.inline[m.blockSel]
+	if st == nil || !st.active {
+		return false
+	}
+	if st.cancel != nil {
+		st.cancel()
+	}
+	return true
+}
+
+// stopForEsc is what Esc owns: with multiple runs allowed it stops only
+// the selected block; with single runs it stops the one running block,
+// whichever block is selected.
+func (m *Model) stopForEsc() bool {
+	if m.allowParallelRuns {
+		return m.stopSelectedRun()
+	}
+	if !m.inlineActive() {
+		return false
+	}
+	m.stopActiveRuns()
+	return true
+}
+
 // stateFor returns the persistent execution state for a block.
 func (m *Model) stateFor(index int) *inlineState {
 	st := m.inline[index]
@@ -184,10 +243,10 @@ func (m *Model) stateFor(index int) *inlineState {
 // beginInlineRun executes the highlighted block in place. The document view
 // stays put; output arrives as events and is appended to that block's box.
 func (m *Model) beginInlineRun() tea.Cmd {
-	if m.inlineActive() || m.blockSel < 0 || m.blockSel >= len(m.doc.Blocks) {
+	index := m.blockSel
+	if !m.canRunBlock(index) {
 		return nil
 	}
-	index := m.blockSel
 	st := m.stateFor(index)
 	// The previous output is dropped right away; the box shows the
 	// running row until the new output is revealed.
@@ -200,31 +259,36 @@ func (m *Model) beginInlineRun() tea.Cmd {
 	st.warnings = nil
 	st.dropped, st.overflow, st.urlsValid = 0, false, false
 
-	// One session for all inline runs carries the harvest delta between
-	// blocks: running #3 then #9 sees #3's WORK.
-	if m.inlineSession == nil {
-		var (
-			s   *exec.Session
-			err error
-		)
-		opts := exec.Options{Vars: m.runVars(), HostEnv: m.hostEnv}
-		if m.resuming {
-			s, err = exec.NewSessionAt(m.doc, opts, m.restoredNext)
-		} else {
-			s, err = exec.NewSession(m.doc, opts)
-		}
-		if err != nil {
-			st.err, st.active, st.done = err, false, true
-			m.rebuildInlineBox(index)
-			m.setContent()
-			return nil
-		}
-		m.inlineSession = s
+	// Every run gets its own session, started from the variables as they
+	// stand now. Sequential runs still see earlier blocks' exports,
+	// because those were merged back into m.vars when they finished —
+	// running #3 then #9 sees #3's WORK. Runs launched together each
+	// snapshot the same starting variables and merge their own harvest
+	// back when they finish. The first run after a resume starts its
+	// session at the saved block cursor instead.
+	baseVars := m.runVars()
+	opts := exec.Options{Vars: baseVars, HostEnv: m.hostEnv}
+	var (
+		s   *exec.Session
+		err error
+	)
+	if m.resuming {
+		s, err = exec.NewSessionAt(m.doc, opts, m.restoredNext)
+	} else {
+		s, err = exec.NewSession(m.doc, opts)
 	}
+	if err != nil {
+		st.err, st.active, st.done = err, false, true
+		m.rebuildInlineBox(index)
+		m.setContent()
+		return nil
+	}
+	m.resuming = false
+	st.session = s
+	st.baseVars = baseVars
 	// A rerun invalidates the saved checkpoint for this block and all later
 	// runs; those outputs stay but become stale.
 	m.invalidateRunsFor(index)
-	s := m.inlineSession
 	ctx, cancel := context.WithCancel(context.Background())
 	st.cancel = cancel
 	// Show the separator immediately, before the first output event.
@@ -237,7 +301,6 @@ func (m *Model) beginInlineRun() tea.Cmd {
 	finished := make(chan struct{})
 	st.ch, st.finished = ch, finished
 	emit := func(ev exec.Event) { ch <- ev }
-	m.engineBusy = true
 
 	runCmd := func() tea.Msg {
 		defer close(finished)
@@ -314,7 +377,7 @@ func (m *Model) applyInlineEvents(index int, evs []exec.Event) {
 	for _, ev := range evs {
 		st.applyEvent(ev)
 		if ev.Kind == exec.EventVars {
-			m.observeVars(index+1, ev.Vars)
+			m.observeVarsDelta(index+1, st.baseVars, ev.Vars)
 		}
 	}
 	if text := m.warningFlash(index); text != "" {
@@ -333,7 +396,10 @@ func (m *Model) finalizeInline(index int, result *exec.RunResult) {
 	st.result = result
 	st.active = false
 	st.done = true
-	m.engineBusy = false
+	if st.session != nil {
+		st.session.Close()
+		st.session = nil
+	}
 	if st.rerun {
 		m.flash = fmt.Sprintf("block %d rerun — output replaced", index+1)
 		if text := m.warningFlash(index); text != "" {
