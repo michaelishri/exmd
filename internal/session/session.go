@@ -8,6 +8,7 @@
 package session
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -379,6 +380,15 @@ func PruneOrphans() (int, error) {
 		if err != nil {
 			continue
 		}
+		// Cheap age check without decoding: a snapshot saved within the
+		// grace period can never be pruned, and updated_at is a plain
+		// top-level timestamp Save always emits, so scanning for it
+		// spares a full decode of every snapshot on every launch. Files
+		// whose timestamp cannot be read this way fall through to the
+		// cautious full decode below, exactly as before.
+		if ts, ok := snapshotUpdatedAt(data); ok && now().Sub(ts) < orphanGrace {
+			continue
+		}
 		s, err := decode(data, file)
 		if err != nil || s.DocPath == "" {
 			continue
@@ -395,6 +405,36 @@ func PruneOrphans() (int, error) {
 		removed++
 	}
 	return removed, nil
+}
+
+// snapshotUpdatedAt extracts the top-level updated_at timestamp from a
+// snapshot file without decoding it. Save emits it as the last field, a
+// plain RFC3339Nano scalar starting in column zero; saved block output
+// cannot imitate that (output lines are indented list items under
+// blocks:). The last column-zero occurrence wins, which is the field
+// itself. ok is false when no parseable timestamp is found.
+func snapshotUpdatedAt(data []byte) (time.Time, bool) {
+	needle := []byte("\nupdated_at:")
+	i := bytes.LastIndex(data, needle)
+	var val []byte
+	switch {
+	case i >= 0:
+		val = data[i+len(needle):]
+	case bytes.HasPrefix(data, needle[1:]):
+		val = data[len(needle)-1:]
+	default:
+		return time.Time{}, false
+	}
+	val = bytes.TrimSpace(val)
+	if nl := bytes.IndexByte(val, '\n'); nl >= 0 {
+		val = val[:nl]
+	}
+	val = bytes.TrimSpace(val)
+	if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
+		val = val[1 : len(val)-1]
+	}
+	ts, err := time.Parse(time.RFC3339Nano, string(val))
+	return ts, err == nil
 }
 
 // ensureDir creates the snapshot directory private to the user. Snapshots

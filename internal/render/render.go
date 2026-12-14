@@ -8,9 +8,13 @@
 package render
 
 import (
+	"bytes"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/ansi"
@@ -36,9 +40,6 @@ type BlockMark struct {
 	End      int // exclusive rendered line after the block's last line
 	Label    string
 	BlockRef *doc.Block
-	// Selected holds the block's code rows (Line+1 up to End) drawn on the
-	// selected shade, for the block that holds the cursor. Nil without color.
-	Selected []string
 }
 
 // Output is the rendered document.
@@ -68,27 +69,23 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 	bounds := boundaries(d)
 	srcLines := safeLines(strings.Split(string(d.Source), "\n"))
 
-	var style, execStyle, selStyle ansi.StyleConfig
+	var style, execStyle ansi.StyleConfig
 	if color {
 		style = styleFor(th)
 		execStyle = execStyleFor(th, th.ExecPanel)
-		selStyle = execStyleFor(th, th.ExecSelected())
 	} else {
 		style = styles.ASCIIStyleConfig
 	}
 	canvas := backgroundEscape(th.Background)
 	exec := backgroundEscape(th.ExecPanel)
-	selected := backgroundEscape(th.ExecSelected())
 
-	// Build the renderers once: glamour's setup is expensive and the same
-	// two styles are used for every chunk in the document.
-	renderer := newRenderer(style, width)
-	execRenderer, selRenderer := renderer, renderer
-	if color {
-		execRenderer = newRenderer(execStyle, width)
-		selRenderer = newRenderer(selStyle, width)
-	}
-
+	// Split the document into independent chunks first, render them (in
+	// parallel when there are enough to be worth it — glamour is the
+	// whole cost of Render and chunks do not interact), then assemble
+	// the output in document order. Assembly is where heading/block
+	// marks and the blank separator between chunks are decided, so the
+	// parallel path produces exactly the sequential output.
+	jobs := make([]chunkJob, 0, len(bounds))
 	for i, b := range bounds {
 		end := d.BodyLine + len(srcLines) // default: to EOF
 		if i+1 < len(bounds) {
@@ -101,6 +98,20 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 		if chunk == "" {
 			continue
 		}
+		job := chunkJob{kind: jobProse, text: chunk}
+		switch {
+		case b.heading >= 0:
+			job.kind, job.index = jobHeading, b.heading
+			job.text = prefixHeadingNumber(chunk, numbers[b.heading])
+		case b.block >= 0:
+			job.kind, job.index = jobBlock, b.block
+		}
+		jobs = append(jobs, job)
+	}
+
+	rendered := renderChunks(jobs, style, execStyle, color, width, canvas, exec)
+
+	for ji, job := range jobs {
 		// One blank line between chunks, unless the previous chunk already
 		// ends with a visually blank line (glamour pads heading blocks and
 		// the executable surface now ends with a shaded blank row).
@@ -110,61 +121,162 @@ func Render(d *doc.Document, width int, th theme.Theme) *Output {
 			}
 		}
 
-		switch {
-		case b.heading >= 0:
-			number := numbers[b.heading]
+		switch job.kind {
+		case jobHeading:
 			out.Headings = append(out.Headings, HeadingMark{
 				Line:   len(out.Lines),
-				Number: number,
+				Number: numbers[job.index],
 			})
-			out.appendGlamour(prefixHeadingNumber(chunk, number), renderer, canvas)
-		case b.block >= 0:
-			blk := d.Blocks[b.block]
+			out.Lines = append(out.Lines, rendered[ji]...)
+		case jobBlock:
+			blk := d.Blocks[job.index]
 			out.Blocks = append(out.Blocks, BlockMark{
 				Line:     len(out.Lines),
 				Label:    blockLabel(blk),
 				BlockRef: blk,
 			})
-			mark := &out.Blocks[len(out.Blocks)-1]
 			out.appendBadge(blk, th)
-			start := len(out.Lines)
-			out.appendGlamour(chunk, execRenderer, "")
-			if color {
-				paintExecLines(out.Lines[start:], width, canvas, exec)
-				// Glamour's code block has a blank row above its first code
-				// line; add a matching shaded blank row below the last one.
-				out.Lines = append(out.Lines, shadedRow(width, canvas, exec))
-				mark.Selected = selectedRows(chunk, selRenderer, width, canvas, selected, len(out.Lines)-start)
-			}
+			out.Lines = append(out.Lines, rendered[ji]...)
 			// The surface ends at the shaded blank row; the plain spacing
 			// row below it belongs to the page, not to the block.
-			mark.End = len(out.Lines)
+			out.Blocks[len(out.Blocks)-1].End = len(out.Lines)
 			if color {
 				out.Lines = append(out.Lines, "")
 			}
 		default:
-			out.appendGlamour(chunk, renderer, canvas)
+			out.Lines = append(out.Lines, rendered[ji]...)
 		}
 	}
 
 	return out
 }
 
+// chunkKind distinguishes the three roles a render chunk can play.
+type chunkKind int
+
+const (
+	jobProse chunkKind = iota
+	jobHeading
+	jobBlock
+)
+
+// chunkJob is one independently renderable piece of the document. index
+// is the heading or block index for those kinds, -1 for prose.
+type chunkJob struct {
+	kind  chunkKind
+	index int
+	text  string
+}
+
+// parallelMinChunks is the job count above which chunks render on worker
+// goroutines. Below it, goroutine and renderer-per-worker setup costs
+// more than it saves. A var so tests can force each path.
+var parallelMinChunks = 32
+
+// renderChunks renders every job to its styled lines. Each worker owns
+// its glamour renderers (a TermRenderer is not safe for concurrent use);
+// styles are built and chroma styles registered by the caller before any
+// worker starts, so workers only read shared configuration.
+func renderChunks(jobs []chunkJob, style, execStyle ansi.StyleConfig, color bool, width int, canvas, exec string) [][]string {
+	results := make([][]string, len(jobs))
+	workers := 1
+	if len(jobs) >= parallelMinChunks {
+		workers = min(runtime.GOMAXPROCS(0), len(jobs))
+	}
+	if workers <= 1 {
+		plain := newRenderer(style, width)
+		execRenderer := plain
+		if color {
+			execRenderer = newRenderer(execStyle, width)
+		}
+		for i, job := range jobs {
+			results[i] = renderChunk(job, plain, execRenderer, color, width, canvas, exec)
+		}
+		return results
+	}
+
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			plain := newRenderer(style, width)
+			execRenderer := plain
+			if color {
+				execRenderer = newRenderer(execStyle, width)
+			}
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= len(jobs) {
+					return
+				}
+				results[i] = renderChunk(jobs[i], plain, execRenderer, color, width, canvas, exec)
+			}
+		}()
+	}
+	wg.Wait()
+	return results
+}
+
+// renderChunk renders one job to its lines, painting the executable
+// surface for block chunks (including the shaded blank row glamour adds
+// above the first code line, mirrored below the last one).
+func renderChunk(job chunkJob, plain, execRenderer *glamour.TermRenderer, color bool, width int, canvas, exec string) []string {
+	var tmp Output
+	if job.kind == jobBlock {
+		tmp.appendGlamour(job.text, execRenderer, "")
+		if color {
+			paintExecLines(tmp.Lines, width, canvas, exec)
+			tmp.Lines = append(tmp.Lines, shadedRow(width, canvas, exec))
+		}
+		return tmp.Lines
+	}
+	tmp.appendGlamour(job.text, plain, canvas)
+	return tmp.Lines
+}
+
 func shadedRow(width int, canvas, surface string) string {
 	return canvas + " " + surface + strings.Repeat(" ", width-1) + "\x1b[0m"
 }
 
-// selectedRows renders a block's code rows again on the selected shade. It
-// goes through the same steps as the normal rows so both have the same
-// height; when they do not, the block simply shows no selected shade.
-func selectedRows(chunk string, r *glamour.TermRenderer, width int, canvas, surface string, want int) []string {
+// SelectedRows renders one executable block's code rows (its fence lines
+// through the closing fence, plus the shaded blank row) on the selected
+// shade. It goes through the same steps as the normal rows so both have
+// the same height; callers compare the length with the block's row count
+// and show no selected shade when they differ. Rendering is lazy — only
+// the block holding the cursor needs these rows — so Render does not pay
+// a second glamour pass for every block in the document. Nil for the
+// notty theme and for out-of-range blocks.
+func SelectedRows(d *doc.Document, b *doc.Block, width int, th theme.Theme) []string {
+	if th.Name == theme.Notty.Name || b == nil {
+		return nil
+	}
+	if width <= 0 {
+		width = DefaultWidth
+	}
+	srcLines := bytes.Split(d.Source, []byte("\n"))
+	lo := b.Line - 1
+	if lo < 0 || lo >= len(srcLines) {
+		return nil
+	}
+	hi := min(b.EndLine, len(srcLines))
+	var sb strings.Builder
+	for i := lo; i < hi; i++ {
+		sb.WriteString(termsafe.Visible(string(srcLines[i])))
+		sb.WriteByte('\n')
+	}
+	chunk := dedent(sb.String())
+	if chunk == "" {
+		return nil
+	}
+	canvas := backgroundEscape(th.Background)
+	surface := backgroundEscape(th.ExecSelected())
+	r := newRenderer(execStyleFor(th, th.ExecSelected()), width)
 	var tmp Output
 	tmp.appendGlamour(chunk, r, "")
 	paintExecLines(tmp.Lines, width, canvas, surface)
 	tmp.Lines = append(tmp.Lines, shadedRow(width, canvas, surface))
-	if len(tmp.Lines) != want {
-		return nil
-	}
 	return tmp.Lines
 }
 

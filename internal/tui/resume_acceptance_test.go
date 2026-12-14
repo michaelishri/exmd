@@ -295,6 +295,7 @@ func TestAcceptanceCursorRestored(t *testing.T) {
 	m.sessionStarted = true // a block has run
 	m.lastSave = time.Time{}
 	m.selectBlock(2)
+	m.flushSessionWriter() // throttled saves land in the background
 
 	res, err := doc.Load(path)
 	if err != nil {

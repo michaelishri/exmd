@@ -167,6 +167,7 @@ func TestCursorMovementIsSaved(t *testing.T) {
 	m.sessionStarted = true  // a block has run
 	m.lastSave = time.Time{} // force the throttled write to happen now
 	m.selectBlock(1)
+	m.flushSessionWriter() // throttled saves land in the background
 	s := savedSnapshot(t, "")
 	if s.BlockSel != 1 {
 		t.Fatalf("saved selection = %d, want 1", s.BlockSel)

@@ -46,7 +46,7 @@ for os in darwin linux; do
     asset="exmd-$os-$arch"
     mkdir "$release_dir/$asset"
     CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-      go build -trimpath -ldflags "-X main.version=$version" \
+      go build -trimpath -ldflags "-s -w -X main.version=$version" \
         -o "$release_dir/$asset/exmd" ./cmd/exmd
     tar -czf "$release_dir/$asset.tar.gz" -C "$release_dir/$asset" exmd
   done

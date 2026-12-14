@@ -38,6 +38,12 @@ type outlineModel struct {
 	visible bool
 	width   int
 	entries []outlineEntry
+
+	// keys caches the headings' tick identities for keysDoc: hashing
+	// every heading on every relayout (each theme-preview keypress)
+	// was pure waste — keys depend only on the document's headings.
+	keysDoc *doc.Document
+	keys    []string
 }
 
 func newOutline() outlineModel {
@@ -73,7 +79,11 @@ func (o *outlineModel) rebuild(d *doc.Document, out *render.Output, width int, t
 	o.entries = o.entries[:0]
 	switch o.tab {
 	case tabHeadings:
-		keys := progress.Keys(d)
+		if o.keysDoc != d {
+			o.keys = progress.Keys(d)
+			o.keysDoc = d
+		}
+		keys := o.keys
 		// The first h1 is the title row, not a selectable entry.
 		for i, h := range d.Headings {
 			if i == skip {
@@ -187,9 +197,11 @@ func (o *outlineModel) view(height int, focused bool, st styles) string {
 		titleBg, emptyBg = st.sideTitleMuted, st.emptyStateMuted
 	}
 
-	// The whole column is painted; the bottom row stays blank.
+	// The whole column is painted; the bottom row stays blank. Every
+	// blank row is the same string, rendered once per frame.
+	blankRow := resting.Width(o.width).Render("")
 	for r := range rows {
-		rows[r] = resting.Width(o.width).Render("")
+		rows[r] = blankRow
 	}
 	setRow := func(r int, s string) {
 		if 0 <= r && r < height {
