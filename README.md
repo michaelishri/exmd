@@ -97,9 +97,10 @@ own palette in charge.
 
 Press **`space`** to tick the heading the sidebar cursor is on. A green ✓ appears
 in the gutter at the left of its row, beside the heading; on the highlighted row
-it is drawn as a green cell so it stands out from the highlight. The cursor follows
-your position in the document, so the key works whether you are reading or
-moving in the sidebar. Press **`X`** twice to clear every tick in the document.
+it takes the highlight's text colour on the highlight itself, so it blends into
+the row. The cursor follows your position in the document, so the key works
+whether you are reading or moving in the sidebar. Press **`X`** twice to clear
+every tick in the document.
 The sidebar needs a terminal at least 90 columns wide; on a narrower one it is
 hidden, and so are the ticks.
 

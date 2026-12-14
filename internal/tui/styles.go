@@ -55,7 +55,7 @@ type styles struct {
 
 	// The outline's ✓ on the sidebar's three surfaces: the raised element
 	// shade while focused, the resting panel shade, and the selected row,
-	// where it is a green cell with a dark mark (see tickColors).
+	// where it shares the row's Primary background (see tickColors).
 	tick      lipgloss.Style
 	tickMuted lipgloss.Style
 	tickSel   lipgloss.Style
